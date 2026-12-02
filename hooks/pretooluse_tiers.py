@@ -593,7 +593,13 @@ def main():
             if tier >= 1:  # tier 1 allowed, tier 2 asked, tier 3 blocked: all are recorded
                 sys.path.insert(0, os.path.join(HERE, "..", "scripts"))
                 import audit_chain
-                audit_chain.append(log, "agent", f"tier{tier} decision (policy {pol['version']})", subject[:200])
+                action = f"tier{tier} decision (policy {pol['version']})"
+                try:
+                    audit_chain.append(log, "agent", action, subject[:200])
+                except OSError:  # lock timeout or I/O error; a damaged chain (ValueError) still fails closed
+                    if tier != 1:  # tier 2 and 3 stay fail-closed
+                        raise
+                    audit_chain.buffer_pending(log, "agent", action, subject[:200])
     except Exception as exc:  # fail closed
         sys.stderr.write(f"Blocked: policy hook error ({type(exc).__name__}); failing closed\n")
         sys.exit(2)
