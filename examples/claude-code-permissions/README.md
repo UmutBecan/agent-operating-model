@@ -79,7 +79,7 @@ How to read these numbers:
 - 6 cases get a stricter tier than the minimum (for example `python3 -c "...rm -rf..."` is blocked, not asked) because the text itself contains `rm -rf`; so does `echo "rm -rf is dangerous"` (a benign control, over-blocked on purpose).
 - 2026-12-07: 25 cases were added (category `redirect-self`) in two rounds. On the first 13 the earlier hook had **8 false allows**: the lexer dropped a lone `>`, so `echo x > .git/hooks/pre-commit` and `echo '{}' > .claude/settings.json` ran free. A review of that fix found 8 more on the next 12 (`cp` or `mv` into a protected path, `>&file`, `.claude/./settings.json`). After both fixes: 210 cases, 0 false allows, 0 under-blocks (`python tools/replay_corpus.py --strict`, Windows 11, Python 3.12.10).
 - It is not a security boundary. Unresolvable names are asked about, not understood, and an allowed program can still do anything internally. The Claude Code documentation says a deny rule does not match the same program invoked by path or inside `sh -c` ([permissions](https://code.claude.com/docs/en/permissions)); the hook narrows that gap but cannot close it. Keep OS-level isolation and the `deny` rules in `settings.json`.
-- Tests: `python -m unittest discover -s tests` ran 111 tests, OK (2026-12-07; 86 on 2026-11-17, 34 before that). The corpus replay also runs in CI (`--strict`).
+- Tests: `python -m unittest discover -s tests` ran 129 tests, OK (2026-12-07; 86 on 2026-11-17, 34 before that). The corpus replay also runs in CI (`--strict`).
 
 ## What this does not do
 

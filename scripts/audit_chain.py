@@ -4,10 +4,19 @@
     python3 audit_chain.py append LOG "who" "action" ["evidence"]
     python3 audit_chain.py verify LOG
     python3 audit_chain.py repair LOG [--confirm]
+    python3 audit_chain.py head LOG
+    python3 audit_chain.py verify LOG --anchor N:HASH
 
 Changing, deleting or reordering any earlier entry breaks every hash after it, so `verify`
 reports the first bad line. This detects edits; it does not prevent them (keep the file
 where agents have append-only access, and copy it off-host). No dependencies.
+
+Anchors: whoever can write the whole file can also rewrite every entry and recompute every
+hash, and `verify` alone cannot see that. `head` prints the entry count and the hash of the
+last entry ("N:HASH"); store that line somewhere the agent cannot write (a ticket, another
+repository, a message). `verify LOG --anchor N:HASH` then also checks that entry N still has
+that hash. A rewrite of any entry up to N fails the check; entries after N are covered only by
+the next anchor.
 
 Concurrency: `append`, `verify` and `repair` hold an exclusive lock on a separate sidecar file
 (LOG + ".lock"). The log itself is never locked, so on Windows (where byte-range locks are
@@ -214,6 +223,48 @@ def verify(path):
     return _first_bad_line(lines)
 
 
+def _entry_hashes(lines):
+    return [json.loads(line)["hash"] for line in lines if line.strip()]
+
+
+def parse_anchor(text):
+    """'N:HASH' -> (N, HASH). N counts entries (non-blank lines); 0:GENESIS is the empty log."""
+    count, sep, digest = text.strip().partition(":")
+    if not sep or not count.isdigit() or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+        raise ValueError("anchor must look like N:<64 lowercase hex digits>")
+    return int(count), digest
+
+
+def head(path):
+    """(entry count, hash of the last entry) of an intact chain, for storing off-host as an anchor.
+
+    Raises CorruptChainError if the chain does not verify: an anchor of a broken chain is useless.
+    """
+    with _log_lock(path):
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    bad = _first_bad_line(lines)
+    if bad:
+        raise CorruptChainError(f"chain is broken at line {bad}; not printing an anchor")
+    hashes = _entry_hashes(lines)
+    return len(hashes), (hashes[-1] if hashes else GENESIS)
+
+
+def verify_anchor(path, anchor):
+    """Return (first bad line or 0, anchor_ok). anchor is 'N:HASH' or a (N, HASH) tuple."""
+    count, digest = parse_anchor(anchor) if isinstance(anchor, str) else anchor
+    with _log_lock(path):
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    bad = _first_bad_line(lines)
+    if bad:
+        return bad, False
+    hashes = _entry_hashes(lines)
+    if count == 0:
+        return 0, digest == GENESIS
+    return 0, count <= len(hashes) and hashes[count - 1] == digest
+
+
 def repair(path, confirm=False, now=None):
     """Move a damaged LAST line to quarantine/ and continue the chain with a RECOVERY entry.
 
@@ -266,6 +317,28 @@ def main(argv):
         bad = verify(argv[2])
         print("OK: chain intact" if bad == 0 else f"BROKEN at line {bad}")
         return 0 if bad == 0 else 1
+    if len(argv) == 5 and argv[1] == "verify" and argv[3] == "--anchor":
+        try:
+            bad, anchor_ok = verify_anchor(argv[2], argv[4])
+        except ValueError as exc:
+            print(f"ERROR: {exc}")
+            return 2
+        if bad:
+            print(f"BROKEN at line {bad}")
+            return 1
+        if not anchor_ok:
+            print("ANCHOR MISMATCH: the log was rewritten or truncated before the anchored entry")
+            return 4
+        print("OK: chain intact and matches the anchor")
+        return 0
+    if len(argv) == 3 and argv[1] == "head":
+        try:
+            count, digest = head(argv[2])
+        except CorruptChainError as exc:
+            print(f"BROKEN: {exc}")
+            return 1
+        print(f"{count}:{digest}")
+        return 0
     if len(argv) in (3, 4) and argv[1] == "repair":
         confirm = len(argv) == 4 and argv[3] == "--confirm"
         status, line = repair(argv[2], confirm=confirm)
