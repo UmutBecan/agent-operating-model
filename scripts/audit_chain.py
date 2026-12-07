@@ -3,29 +3,43 @@
 
     python3 audit_chain.py append LOG "who" "action" ["evidence"]
     python3 audit_chain.py verify LOG
+    python3 audit_chain.py repair LOG [--confirm]
 
 Changing, deleting or reordering any earlier entry breaks every hash after it, so `verify`
 reports the first bad line. This detects edits; it does not prevent them (keep the file
 where agents have append-only access, and copy it off-host). No dependencies.
 
-Concurrency: `append` and `verify` both hold an exclusive lock on a separate sidecar file
+Concurrency: `append`, `verify` and `repair` hold an exclusive lock on a separate sidecar file
 (LOG + ".lock"). The log itself is never locked, so on Windows (where byte-range locks are
 mandatory) a reader cannot be blocked by, or block, a writer on the log file.
+- POSIX: fcntl.flock(LOCK_EX | LOCK_NB) polled until the deadline (never hangs forever).
+- Windows: msvcrt.LK_NBLCK polled with 50-150 ms jitter until the deadline.
+- Both raise LockTimeout after 15 s.
+
+Failure policy (used by the hook): a LockTimeout or I/O error may be buffered in
+LOG + ".pending.jsonl" by `buffer_pending`; the next successful append drains that buffer into
+the chain, in order. A damaged last line raises CorruptChainError and is never chained onto; it
+is moved aside only by `repair --confirm`, which writes a RECOVERY entry.
 """
 import hashlib
 import json
 import os
+import random
 import sys
+import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
-try:  # POSIX
-    import fcntl
-except ImportError:  # Windows
-    fcntl = None
-    import msvcrt
-
 GENESIS = "0" * 64
+LOCK_TIMEOUT = 15.0
+
+
+class LockTimeout(TimeoutError):
+    """The sidecar lock was not acquired within LOCK_TIMEOUT seconds."""
+
+
+class CorruptChainError(ValueError):
+    """The last log line is damaged; appending would chain onto the damage and hide it."""
 
 
 def _hash(prev, body):
@@ -33,73 +47,215 @@ def _hash(prev, body):
     return hashlib.sha256(prev.encode("ascii") + payload).hexdigest()
 
 
-@contextmanager
-def _log_lock(path):
-    """Exclusive, cross-process lock held on the sidecar file, never on the log."""
-    with open(path + ".lock", "a+b") as lk:
-        if fcntl is not None:
-            fcntl.flock(lk.fileno(), fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                fcntl.flock(lk.fileno(), fcntl.LOCK_UN)
-        else:
-            lk.seek(0)
-            msvcrt.locking(lk.fileno(), msvcrt.LK_LOCK, 1)
-            try:
-                yield
-            finally:
-                lk.seek(0)
-                msvcrt.locking(lk.fileno(), msvcrt.LK_UNLCK, 1)
-
-
-def append(path, who, action, evidence="", now=None):
-    body = {
+def _body(who, action, evidence="", now=None):
+    return {
         "time": (now or datetime.now(timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "who": who,
         "action": action,
         "evidence": evidence,
     }
-    with _log_lock(path):
-        prev = GENESIS
-        if os.path.exists(path):
-            with open(path, encoding="utf-8") as f:
-                lines = [ln for ln in f.read().splitlines() if ln.strip()]
-            if lines:
+
+
+@contextmanager
+def _log_lock(path, timeout=LOCK_TIMEOUT):
+    """Exclusive, cross-process lock held on the sidecar file, never on the log."""
+    lock_path = path + ".lock"
+    os.makedirs(os.path.dirname(os.path.abspath(lock_path)), exist_ok=True)
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        deadline = time.monotonic() + timeout
+        if os.name == "nt":
+            import msvcrt
+            while True:
                 try:
-                    prev = json.loads(lines[-1])["hash"]
-                except (ValueError, KeyError, TypeError) as exc:
-                    # Refuse to write: a new entry chained onto a damaged tail would hide the damage.
-                    raise ValueError(
-                        f"audit log tail is not a valid entry ({type(exc).__name__}); not appending"
-                    ) from exc
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    if time.monotonic() >= deadline:
+                        raise LockTimeout(f"audit log lock not acquired within {timeout:.0f}s")
+                    time.sleep(random.uniform(0.05, 0.15))
+            try:
+                yield
+            finally:
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            while True:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        raise LockTimeout(f"audit log lock not acquired within {timeout:.0f}s")
+                    time.sleep(random.uniform(0.02, 0.08))
+            try:
+                yield
+            finally:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
+
+
+def _read_last_line(path, chunk_size=8192):
+    """Last non-blank line of the file, read backwards in blocks (O(1) in file size)."""
+    if not os.path.exists(path) or os.path.getsize(path) == 0:
+        return None
+    with open(path, "rb") as f:
+        f.seek(0, os.SEEK_END)
+        pos = f.tell()
+        buf = b""
+        while pos > 0:
+            read_len = min(chunk_size, pos)
+            pos -= read_len
+            f.seek(pos)
+            buf = f.read(read_len) + buf
+            lines = [ln for ln in buf.splitlines() if ln.strip()]
+            if len(lines) >= 2 or (pos == 0 and lines):
+                return lines[-1].decode("utf-8")
+    return None
+
+
+def _tail_hash(path):
+    line = _read_last_line(path)
+    if line is None:
+        return GENESIS
+    try:
+        entry = json.loads(line)
+        h = entry["hash"]
+        if not isinstance(h, str):
+            raise TypeError("hash is not a string")
+    except (ValueError, KeyError, TypeError) as exc:
+        raise CorruptChainError(
+            f"audit log tail is not a valid entry ({type(exc).__name__}); not appending"
+        ) from exc
+    return h
+
+
+def _pending_path(path):
+    return path + ".pending.jsonl"
+
+
+def _drain_pending(path, prev):
+    """Chain buffered bodies (written while the lock was unavailable) onto `prev`, in order."""
+    pp = _pending_path(path)
+    if not os.path.exists(pp):
+        return prev, []
+    with open(pp, encoding="utf-8") as f:
+        bodies = [json.loads(ln) for ln in f if ln.strip()]
+    entries = []
+    for body in bodies:
         entry = dict(body, prev=prev, hash=_hash(prev, body))
-        with open(path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(entry, sort_keys=True, ensure_ascii=False) + "\n")
-            f.flush()
-            os.fsync(f.fileno())
+        entries.append(entry)
+        prev = entry["hash"]
+    return prev, entries
+
+
+def _append_unlocked(path, body):
+    """Caller holds the lock. Drains the pending buffer first, then writes the new entry."""
+    prev, pending = _drain_pending(path, _tail_hash(path))
+    entry = dict(body, prev=prev, hash=_hash(prev, body))
+    with open(path, "a", encoding="utf-8") as f:
+        for e in pending + [entry]:
+            f.write(json.dumps(e, sort_keys=True, ensure_ascii=False) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+    if pending:
+        os.remove(_pending_path(path))
     return entry
+
+
+def append(path, who, action, evidence="", now=None):
+    body = _body(who, action, evidence, now)
+    with _log_lock(path):
+        return _append_unlocked(path, body)
+
+
+def buffer_pending(path, who, action, evidence="", now=None):
+    """Record a decision without the lock (only when the lock or the log is unavailable)."""
+    body = _body(who, action, evidence, now)
+    with open(_pending_path(path), "a", encoding="utf-8") as f:
+        f.write(json.dumps(body, sort_keys=True, ensure_ascii=False) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+    return body
+
+
+def _line_status(line, prev):
+    """'ok', 'unparseable' (damaged) or 'mismatch' (parses, but the chain is broken or edited)."""
+    try:
+        entry = json.loads(line)
+        body = {k: entry[k] for k in ("time", "who", "action", "evidence")}
+    except (ValueError, KeyError, TypeError):
+        return "unparseable"
+    if entry.get("prev") == prev and entry.get("hash") == _hash(prev, body):
+        return "ok"
+    return "mismatch"
+
+
+def _first_bad_line(lines):
+    """1-based number of the first bad non-blank line, or 0 if the chain is intact."""
+    prev = GENESIS
+    for n, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        if _line_status(line, prev) != "ok":
+            return n
+        prev = json.loads(line)["hash"]
+    return 0
 
 
 def verify(path):
     """Return 0 if the chain is intact, otherwise the 1-based number of the first bad line."""
     with _log_lock(path):
         with open(path, encoding="utf-8") as f:
-            text = f.read()
-    prev = GENESIS
-    for n, line in enumerate(text.splitlines(), 1):
-        if not line.strip():
-            continue
-        try:
-            entry = json.loads(line)
-            body = {k: entry[k] for k in ("time", "who", "action", "evidence")}
-            ok = entry.get("prev") == prev and entry.get("hash") == _hash(prev, body)
-        except (ValueError, KeyError, TypeError):
-            ok = False
-        if not ok:
-            return n
-        prev = entry["hash"]
-    return 0
+            lines = f.read().splitlines()
+    return _first_bad_line(lines)
+
+
+def repair(path, confirm=False, now=None):
+    """Move a damaged LAST line to quarantine/ and continue the chain with a RECOVERY entry.
+
+    Returns (status, line): 'intact', 'needs-confirm', 'repaired', 'tampered' (the last line
+    parses but its hash is wrong; never auto-repaired) or 'mid-chain' (damage before the last).
+    """
+    with _log_lock(path):
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        bad = _first_bad_line(lines)
+        if bad == 0:
+            return "intact", 0
+        nonblank = [i for i, ln in enumerate(lines, 1) if ln.strip()]
+        if bad != nonblank[-1]:
+            return "mid-chain", bad
+        prev = GENESIS
+        for ln in lines[:bad - 1]:
+            if ln.strip():
+                prev = json.loads(ln)["hash"]
+        damaged = lines[bad - 1]
+        if _line_status(damaged, prev) != "unparseable":
+            return "tampered", bad
+        if not confirm:
+            return "needs-confirm", bad
+        qdir = os.path.join(os.path.dirname(os.path.abspath(path)), "quarantine")
+        os.makedirs(qdir, exist_ok=True)
+        stamp = (now or datetime.now(timezone.utc)).strftime("%Y%m%dT%H%M%SZ")
+        qpath = os.path.join(qdir, f"{os.path.basename(path)}.line{bad}.{stamp}.bad")
+        with open(qpath, "x", encoding="utf-8") as q:
+            q.write(damaged + "\n")
+            q.flush()
+            os.fsync(q.fileno())
+        tmp = path + ".repair.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write("".join(ln + "\n" for ln in lines[:bad - 1]))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+        digest = hashlib.sha256(damaged.encode("utf-8")).hexdigest()
+        _append_unlocked(path, _body("repair", f"RECOVERY: quarantined damaged line {bad}",
+                                     f"sha256={digest}", now))
+        return "repaired", bad
 
 
 def main(argv):
@@ -110,6 +266,16 @@ def main(argv):
         bad = verify(argv[2])
         print("OK: chain intact" if bad == 0 else f"BROKEN at line {bad}")
         return 0 if bad == 0 else 1
+    if len(argv) in (3, 4) and argv[1] == "repair":
+        confirm = len(argv) == 4 and argv[3] == "--confirm"
+        status, line = repair(argv[2], confirm=confirm)
+        print(f"{status} (line {line})")
+        if status in ("intact", "repaired"):
+            return 0
+        if status == "needs-confirm":
+            print("Run again with --confirm to move the damaged last line to quarantine/.")
+            return 1
+        return 3
     print(__doc__)
     return 2
 
