@@ -4,10 +4,19 @@
     python3 audit_chain.py append LOG "who" "action" ["evidence"]
     python3 audit_chain.py verify LOG
     python3 audit_chain.py repair LOG [--confirm]
+    python3 audit_chain.py head LOG
+    python3 audit_chain.py verify LOG --anchor N:HASH
 
 Changing, deleting or reordering any earlier entry breaks every hash after it, so `verify`
 reports the first bad line. This detects edits; it does not prevent them (keep the file
 where agents have append-only access, and copy it off-host). No dependencies.
+
+Anchors: whoever can write the whole file can also rewrite every entry and recompute every
+hash, and `verify` alone cannot see that. `head` prints the entry count and the hash of the
+last entry ("N:HASH"); store that line somewhere the agent cannot write (a ticket, another
+repository, a message). `verify LOG --anchor N:HASH` then also checks that entry N still has
+that hash. A rewrite of any entry up to N fails the check; entries after N are covered only by
+the next anchor.
 
 Concurrency: `append`, `verify` and `repair` hold an exclusive lock on a separate sidecar file
 (LOG + ".lock"). The log itself is never locked, so on Windows (where byte-range locks are
@@ -137,13 +146,36 @@ def _pending_path(path):
     return path + ".pending.jsonl"
 
 
-def _drain_pending(path, prev):
-    """Chain buffered bodies (written while the lock was unavailable) onto `prev`, in order."""
+_BODY_KEYS = ("time", "who", "action", "evidence")
+
+
+def _take_pending(path):
+    """Move the pending buffer aside atomically and return (claimed file, bodies). A line buffered after
+    the move goes to a new buffer and is drained next time, so nothing written meanwhile is lost.
+    A buffer with a damaged line is moved to quarantine/ instead of blocking every later append."""
     pp = _pending_path(path)
     if not os.path.exists(pp):
-        return prev, []
-    with open(pp, encoding="utf-8") as f:
-        bodies = [json.loads(ln) for ln in f if ln.strip()]
+        return None, []
+    claimed = f"{pp}.{os.getpid()}.{random.randrange(1 << 30)}.draining"
+    try:
+        os.replace(pp, claimed)
+    except OSError:  # held open by a writer (Windows); drain next time
+        return None, []
+    try:
+        with open(claimed, encoding="utf-8") as f:
+            bodies = [json.loads(ln) for ln in f if ln.strip()]
+        if not all(isinstance(b, dict) and all(isinstance(b.get(k), str) for k in _BODY_KEYS) for b in bodies):
+            raise ValueError("pending entry has the wrong shape")
+    except (OSError, ValueError):
+        qdir = os.path.join(os.path.dirname(os.path.abspath(path)), "quarantine")
+        os.makedirs(qdir, exist_ok=True)
+        os.replace(claimed, os.path.join(qdir, os.path.basename(claimed) + ".bad"))
+        return None, []
+    return claimed, [{k: b[k] for k in _BODY_KEYS} for b in bodies]
+
+
+def _drain_pending(path, prev, bodies):
+    """Chain buffered bodies (written while the lock was unavailable) onto `prev`, in order."""
     entries = []
     for body in bodies:
         entry = dict(body, prev=prev, hash=_hash(prev, body))
@@ -154,15 +186,25 @@ def _drain_pending(path, prev):
 
 def _append_unlocked(path, body):
     """Caller holds the lock. Drains the pending buffer first, then writes the new entry."""
-    prev, pending = _drain_pending(path, _tail_hash(path))
+    tail = _tail_hash(path)
+    claimed, bodies = _take_pending(path)
+    prev, pending = _drain_pending(path, tail, bodies)
     entry = dict(body, prev=prev, hash=_hash(prev, body))
-    with open(path, "a", encoding="utf-8") as f:
-        for e in pending + [entry]:
-            f.write(json.dumps(e, sort_keys=True, ensure_ascii=False) + "\n")
-        f.flush()
-        os.fsync(f.fileno())
-    if pending:
-        os.remove(_pending_path(path))
+    try:
+        with open(path, "a", encoding="utf-8") as f:
+            for e in pending + [entry]:
+                f.write(json.dumps(e, sort_keys=True, ensure_ascii=False) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+    except OSError:
+        if claimed:  # put the claimed bodies back so a later append drains them
+            with open(_pending_path(path), "a", encoding="utf-8") as f:
+                for b in bodies:
+                    f.write(json.dumps(b, sort_keys=True, ensure_ascii=False) + "\n")
+            os.remove(claimed)
+        raise
+    if claimed:
+        os.remove(claimed)
     return entry
 
 
@@ -212,6 +254,48 @@ def verify(path):
         with open(path, encoding="utf-8") as f:
             lines = f.read().splitlines()
     return _first_bad_line(lines)
+
+
+def _entry_hashes(lines):
+    return [json.loads(line)["hash"] for line in lines if line.strip()]
+
+
+def parse_anchor(text):
+    """'N:HASH' -> (N, HASH). N counts entries (non-blank lines); 0:GENESIS is the empty log."""
+    count, sep, digest = text.strip().partition(":")
+    if not sep or not count.isdigit() or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+        raise ValueError("anchor must look like N:<64 lowercase hex digits>")
+    return int(count), digest
+
+
+def head(path):
+    """(entry count, hash of the last entry) of an intact chain, for storing off-host as an anchor.
+
+    Raises CorruptChainError if the chain does not verify: an anchor of a broken chain is useless.
+    """
+    with _log_lock(path):
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    bad = _first_bad_line(lines)
+    if bad:
+        raise CorruptChainError(f"chain is broken at line {bad}; not printing an anchor")
+    hashes = _entry_hashes(lines)
+    return len(hashes), (hashes[-1] if hashes else GENESIS)
+
+
+def verify_anchor(path, anchor):
+    """Return (first bad line or 0, anchor_ok). anchor is 'N:HASH' or a (N, HASH) tuple."""
+    count, digest = parse_anchor(anchor) if isinstance(anchor, str) else anchor
+    with _log_lock(path):
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    bad = _first_bad_line(lines)
+    if bad:
+        return bad, False
+    hashes = _entry_hashes(lines)
+    if count == 0:
+        return 0, digest == GENESIS
+    return 0, count <= len(hashes) and hashes[count - 1] == digest
 
 
 def repair(path, confirm=False, now=None):
@@ -266,6 +350,40 @@ def main(argv):
         bad = verify(argv[2])
         print("OK: chain intact" if bad == 0 else f"BROKEN at line {bad}")
         return 0 if bad == 0 else 1
+    if len(argv) == 5 and argv[1] == "verify" and argv[3] == "--anchor":
+        try:
+            bad, anchor_ok = verify_anchor(argv[2], argv[4])
+        except FileNotFoundError:
+            if argv[4].startswith("0:"):
+                print("OK: no log yet, which matches an empty anchor")
+                return 0
+            print("ANCHOR MISMATCH: the log does not exist")
+            return 4
+        except UnicodeDecodeError:
+            print("BROKEN: the log is not valid UTF-8")
+            return 1
+        except ValueError as exc:
+            print(f"ERROR: {exc}")
+            return 2
+        if bad:
+            print(f"BROKEN at line {bad}")
+            return 1
+        if not anchor_ok:
+            print("ANCHOR MISMATCH: the log was rewritten or truncated before the anchored entry")
+            return 4
+        print("OK: chain intact and matches the anchor")
+        return 0
+    if len(argv) == 3 and argv[1] == "head":
+        try:
+            count, digest = head(argv[2])
+        except (CorruptChainError, UnicodeDecodeError) as exc:
+            print(f"BROKEN: {exc}")
+            return 1
+        except FileNotFoundError:
+            print(f"0:{GENESIS}")
+            return 0
+        print(f"{count}:{digest}")
+        return 0
     if len(argv) in (3, 4) and argv[1] == "repair":
         confirm = len(argv) == 4 and argv[3] == "--confirm"
         status, line = repair(argv[2], confirm=confirm)

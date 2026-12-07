@@ -3,6 +3,7 @@ hooks/policy.json on every case the original tests check, load strictly, and fai
 import copy
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -85,8 +86,17 @@ class SameDecisionsAsLegacy(unittest.TestCase):
                     self.assertIn((tier, pattern), carried, f"legacy tier{tier} pattern missing from the new policy: {pattern}")
         self.assertEqual(len(changed), 4)
         new_paths = {p["pattern"] for p in new["path_rules"]}
+        widened = {  # legacy directory pattern -> the 1.1.0 pattern that also matches the bare directory name
+            "(^|/)\\.github/workflows/": "(^|/)\\.github/workflows(/|$)",
+            "(^|/)migrations?/": "(^|/)migrations?(/|$)",
+            "(^|/)\\.git/": "(^|/)\\.git(/|$)",
+        }
         for pattern in legacy["protected_paths"] + legacy["blocked_paths"]:
-            self.assertIn(pattern, new_paths)
+            self.assertIn(widened.get(pattern, pattern), new_paths)
+        for old, new_pattern in widened.items():  # a widened pattern still matches everything the old one did
+            for sample in (".github/workflows/ci.yml", "a/migrations/0001.py", "migration/x", ".git/config", "x/.git/hooks/h"):
+                if re.search(old, sample):
+                    self.assertRegex(sample, new_pattern)
 
     def test_dd_pattern_fix(self):
         self.assertEqual(h.classify("dd if=/dev/zero of=/dev/sda", POL), 3)

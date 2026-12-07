@@ -1,6 +1,6 @@
 {
   "schema": "command-tiers/1",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Command tiers for the PreToolUse hook. Review changes like code: every rule has an id and a rationale, and every rule needs a test or a corpus case. Defense in depth, not a security boundary. See policy/README.md.",
   "default_tier": 2,
   "rules": [
@@ -207,13 +207,13 @@
     {
       "id": "P-ci-workflows",
       "kind": "protected",
-      "pattern": "(^|/)\\.github/workflows/",
+      "pattern": "(^|/)\\.github/workflows(/|$)",
       "rationale": "CI definitions decide what runs with the repository's secrets."
     },
     {
       "id": "P-migrations",
       "kind": "protected",
-      "pattern": "(^|/)migrations?/",
+      "pattern": "(^|/)migrations?(/|$)",
       "rationale": "Schema changes are hard to undo."
     },
     {
@@ -231,7 +231,7 @@
     {
       "id": "P-command-tiers",
       "kind": "protected",
-      "pattern": "(^|/)policy/command-tiers\\.json$",
+      "pattern": "(^|/)(policy|hooks)/command-tiers\\.json$",
       "rationale": "The policy file is the gate itself."
     },
     {
@@ -255,8 +255,32 @@
     {
       "id": "B-dot-git",
       "kind": "blocked",
-      "pattern": "(^|/)\\.git/",
+      "pattern": "(^|/)\\.git(/|$)",
       "rationale": "Repository internals (hooks run on the next git command)."
+    },
+    {
+      "id": "P-claude-settings",
+      "kind": "protected",
+      "pattern": "(^|/)\\.claude/settings(\\.local)?\\.json$",
+      "rationale": "Claude Code reads its permission rules and hook wiring from these files; an agent that rewrites them can switch this hook off."
+    },
+    {
+      "id": "P-hook-files",
+      "kind": "protected",
+      "pattern": "(^|/)\\.claude/hooks(/|$)|(^|/)hooks/pretooluse_tiers\\.py$",
+      "rationale": "The hook and a copied policy are the enforcement itself; replacing them disables every other rule."
+    },
+    {
+      "id": "P-mcp-config",
+      "kind": "protected",
+      "pattern": "(^|/)\\.mcp\\.json$",
+      "rationale": "Each MCP server entry is a command that runs with the user's rights the next time a session starts."
+    },
+    {
+      "id": "P-claude-extensions",
+      "kind": "protected",
+      "pattern": "(^|/)\\.claude/(commands|agents|skills|output-styles)(/|$)",
+      "rationale": "Slash commands, subagents and skills are instructions (and, for skills, scripts) the agent follows in later sessions."
     }
   ],
   "checks": [
