@@ -3,6 +3,8 @@
 Format follows Keep a Changelog; versions follow Semantic Versioning. Dates are Europe/Istanbul.
 
 ## [Unreleased]
+### Tests
+- `tests/test_limits.py` (13 tests): the tar listing time cap (a simulated slow archive stops after a few members and asks), the member and size caps for archives and patches, the glob bound (stops the walk at 64 matches; a lazy generator is not drained), and the MCP input caps (too many or too deeply nested values ask, even for a read-only tool). With the time cap and the glob bound removed, 3 of these tests fail. 197 tests in total.
 
 ## [0.3.0] - 2026-12-08
 ### Security
