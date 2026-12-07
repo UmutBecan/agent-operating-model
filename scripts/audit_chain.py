@@ -146,13 +146,36 @@ def _pending_path(path):
     return path + ".pending.jsonl"
 
 
-def _drain_pending(path, prev):
-    """Chain buffered bodies (written while the lock was unavailable) onto `prev`, in order."""
+_BODY_KEYS = ("time", "who", "action", "evidence")
+
+
+def _take_pending(path):
+    """Move the pending buffer aside atomically and return (claimed file, bodies). A line buffered after
+    the move goes to a new buffer and is drained next time, so nothing written meanwhile is lost.
+    A buffer with a damaged line is moved to quarantine/ instead of blocking every later append."""
     pp = _pending_path(path)
     if not os.path.exists(pp):
-        return prev, []
-    with open(pp, encoding="utf-8") as f:
-        bodies = [json.loads(ln) for ln in f if ln.strip()]
+        return None, []
+    claimed = f"{pp}.{os.getpid()}.{random.randrange(1 << 30)}.draining"
+    try:
+        os.replace(pp, claimed)
+    except OSError:  # held open by a writer (Windows); drain next time
+        return None, []
+    try:
+        with open(claimed, encoding="utf-8") as f:
+            bodies = [json.loads(ln) for ln in f if ln.strip()]
+        if not all(isinstance(b, dict) and all(isinstance(b.get(k), str) for k in _BODY_KEYS) for b in bodies):
+            raise ValueError("pending entry has the wrong shape")
+    except (OSError, ValueError):
+        qdir = os.path.join(os.path.dirname(os.path.abspath(path)), "quarantine")
+        os.makedirs(qdir, exist_ok=True)
+        os.replace(claimed, os.path.join(qdir, os.path.basename(claimed) + ".bad"))
+        return None, []
+    return claimed, [{k: b[k] for k in _BODY_KEYS} for b in bodies]
+
+
+def _drain_pending(path, prev, bodies):
+    """Chain buffered bodies (written while the lock was unavailable) onto `prev`, in order."""
     entries = []
     for body in bodies:
         entry = dict(body, prev=prev, hash=_hash(prev, body))
@@ -163,15 +186,25 @@ def _drain_pending(path, prev):
 
 def _append_unlocked(path, body):
     """Caller holds the lock. Drains the pending buffer first, then writes the new entry."""
-    prev, pending = _drain_pending(path, _tail_hash(path))
+    tail = _tail_hash(path)
+    claimed, bodies = _take_pending(path)
+    prev, pending = _drain_pending(path, tail, bodies)
     entry = dict(body, prev=prev, hash=_hash(prev, body))
-    with open(path, "a", encoding="utf-8") as f:
-        for e in pending + [entry]:
-            f.write(json.dumps(e, sort_keys=True, ensure_ascii=False) + "\n")
-        f.flush()
-        os.fsync(f.fileno())
-    if pending:
-        os.remove(_pending_path(path))
+    try:
+        with open(path, "a", encoding="utf-8") as f:
+            for e in pending + [entry]:
+                f.write(json.dumps(e, sort_keys=True, ensure_ascii=False) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+    except OSError:
+        if claimed:  # put the claimed bodies back so a later append drains them
+            with open(_pending_path(path), "a", encoding="utf-8") as f:
+                for b in bodies:
+                    f.write(json.dumps(b, sort_keys=True, ensure_ascii=False) + "\n")
+            os.remove(claimed)
+        raise
+    if claimed:
+        os.remove(claimed)
     return entry
 
 
@@ -320,6 +353,15 @@ def main(argv):
     if len(argv) == 5 and argv[1] == "verify" and argv[3] == "--anchor":
         try:
             bad, anchor_ok = verify_anchor(argv[2], argv[4])
+        except FileNotFoundError:
+            if argv[4].startswith("0:"):
+                print("OK: no log yet, which matches an empty anchor")
+                return 0
+            print("ANCHOR MISMATCH: the log does not exist")
+            return 4
+        except UnicodeDecodeError:
+            print("BROKEN: the log is not valid UTF-8")
+            return 1
         except ValueError as exc:
             print(f"ERROR: {exc}")
             return 2
@@ -334,9 +376,12 @@ def main(argv):
     if len(argv) == 3 and argv[1] == "head":
         try:
             count, digest = head(argv[2])
-        except CorruptChainError as exc:
+        except (CorruptChainError, UnicodeDecodeError) as exc:
             print(f"BROKEN: {exc}")
             return 1
+        except FileNotFoundError:
+            print(f"0:{GENESIS}")
+            return 0
         print(f"{count}:{digest}")
         return 0
     if len(argv) in (3, 4) and argv[1] == "repair":

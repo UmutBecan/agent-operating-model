@@ -28,6 +28,7 @@ How a command is judged (defense in depth, not a security boundary):
   4. every segment is matched against the policy rules, most restrictive tier wins.
 This is an example, not a sandbox: real isolation needs OS-level controls as well.
 """
+import glob
 import hashlib
 import json
 import os
@@ -141,9 +142,9 @@ def load_policy(path=None):
     return _build_legacy(pol, raw) if "tier3" in pol and "schema" not in pol else _build(pol, raw)
 
 
-def path_tier(path, pol):
+def path_tier(path, pol, base=None):
     """Tier for a file write: 3 = blocked path, 2 = protected path (ask), 0 = open."""
-    return path_tier_detail(path, pol)[0]
+    return path_tier_detail(path, pol, base)[0]
 
 
 def normalize_path(path):
@@ -152,7 +153,10 @@ def normalize_path(path):
     spaces, an NTFS stream suffix such as "::$DATA"). 8.3 short names (CLAUDE~1) are not expanded."""
     s = str(path).replace("\\", "/")
     parts = []
-    for k, comp in enumerate(s.split("/")):
+    split = s.split("/")
+    if split and re.match(r"[A-Za-z]:[^:]", split[0]):  # drive-relative "C:.git" opens ".git" on drive C
+        split[0:1] = [split[0][:2], split[0][2:]]
+    for k, comp in enumerate(split):
         if ":" in comp and not (k == 0 and re.fullmatch(r"[A-Za-z]:", comp)):
             comp = comp.split(":", 1)[0]  # "name::$DATA", "name:stream" open "name"
         if comp not in (".", ".."):
@@ -162,10 +166,47 @@ def normalize_path(path):
     return posixpath.normpath(s) if s else s
 
 
-def _symlink_target(path):
+def _is_abs(path):
+    return re.match(r"([A-Za-z]:)?[\\/]", str(path)) is not None
+
+
+def _join(base, path):
+    """`path` as seen from directory `base` (None = the working directory)."""
+    if not base or _is_abs(path):
+        return str(path)
+    return str(base).replace("\\", "/").rstrip("/") + "/" + str(path)
+
+
+def _brace_expand(word, limit=64):
+    m = re.search(r"\{([^{}]*,[^{}]*)\}", word)
+    if not m:
+        return [word]
+    out = []
+    for alt in m.group(1).split(","):
+        out.extend(_brace_expand(word[:m.start()] + alt + word[m.end():], limit))
+        if len(out) >= limit:
+            break
+    return out[:limit]
+
+
+def _word_paths(word, base=None):
+    """The paths a shell word can name: each brace alternative, and for a glob the existing files it
+    matches (the shell expands those; a glob that matches nothing stays literal)."""
+    out = []
+    for alt in _brace_expand(str(word)):
+        out.append(alt)
+        if re.search(r"[*?\[]", alt):
+            try:
+                out.extend(glob.glob(_join(base, alt))[:64])
+            except (OSError, ValueError, re.error):
+                pass
+    return out
+
+
+def _symlink_target(path, base=None):
     """Where a path really points, relative to the working directory, when a symlink is involved; else None."""
     try:
-        p = str(path)
+        p = _join(base, path)
         if not p or "\0" in p:
             return None
         real, plain = os.path.realpath(p), os.path.abspath(p)
@@ -179,11 +220,16 @@ def _symlink_target(path):
         return None
 
 
-def path_tier_detail(path, pol):
-    cands = [str(path).replace("\\", "/"), normalize_path(path)]
-    target = _symlink_target(path)
-    if target:
-        cands.append(normalize_path(target))
+def path_tier_detail(path, pol, base=None):
+    """(tier, rule id) for a path written from directory `base` (relative to the project; None = here)."""
+    cands = []
+    for p in _word_paths(path, base):
+        cands += [str(p).replace("\\", "/"), normalize_path(p)]
+        if base and not _is_abs(p):
+            cands.append(normalize_path(_join(base, p)))
+        target = _symlink_target(p, base)
+        if target:
+            cands.append(normalize_path(target))
     for rid, p in pol["blocked_paths"]:
         if any(p.search(c) for c in cands):
             return 3, rid
@@ -209,6 +255,15 @@ PATH_WRITERS = {"cp", "mv", "ln", "install", "touch", "mkdir", "rmdir", "rm", "r
                 "copy-item", "cpi", "copy", "move-item", "mi", "move", "ren", "rename-item", "rni", "new-item", "ni",
                 "set-content", "sc", "add-content", "ac", "out-file", "remove-item", "ri", "del", "erase", "rd",
                 "rmdir", "clear-content", "clc", "set-itemproperty", "xcopy", "robocopy"}
+# Commands whose last positional argument (or -t / -Destination) is a directory the sources are copied into.
+COPY_LIKE = {"cp", "mv", "install", "ln", "rsync", "copy-item", "cpi", "copy", "move-item", "mi", "move", "xcopy"}
+# Download tools and the options that name the file they write.
+DOWNLOAD_OUTPUT = {"curl": ("-o", "--output"), "wget": ("-O", "--output-document"),
+                   "invoke-webrequest": ("-outfile",), "iwr": ("-outfile",),
+                   "invoke-restmethod": ("-outfile",), "irm": ("-outfile",)}
+CD_COMMANDS = {"cd", "chdir", "pushd", "set-location", "sl", "push-location"}
+# sed writes a file with the `w` command or the `w` flag of `s`, also without -i.
+SED_WRITE = re.compile(r"(?:^|[;{}\n])\s*[wW]\s+(\S+)|/[gpIiMme0-9]*w\s+(\S+)")
 
 
 class Unparseable(ValueError):
@@ -338,8 +393,9 @@ VAR = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
 
 
 class Ctx:
-    def __init__(self, pol):
+    def __init__(self, pol, cwd=None):
         self.pol, self.hits = pol, []
+        self.cwd = cwd  # directory relative paths are resolved from: the session's, then each `cd`
 
     def bump(self, tier, rid):
         self.hits.append((tier, rid))
@@ -417,7 +473,7 @@ def classify_words(words, env, ctx, depth, windows, redirects=()):
     best = 0
     for op, target in redirects:  # a redirect can overwrite a protected file even after a tier-0 command
         if op in WRITE_REDIRECTS:
-            t, rid = path_tier_detail(target, pol)
+            t, rid = path_tier_detail(expand(target, env)[0], pol, ctx.cwd)
             if t:
                 best = max(best, ctx.bump(t, rid))
     # expand simple known variables (with word splitting of what was substituted); $IFS is a space
@@ -527,18 +583,78 @@ def classify_words(words, env, ctx, depth, windows, redirects=()):
             branches = {re.sub(r"^refs/heads/", "", a.lstrip("+").split(":")[-1]) for a in rest if not a.startswith("-")}
             if force and branches & set(gl["protected_branches"]):
                 best = max(best, ctx.bump(pol["checks"]["C-force-push-protected"], "C-force-push-protected"))
-    if cmd in PATH_WRITERS and not (cmd == "sed" and not any(a.startswith(("-i", "--in-place")) for a in args)) \
-            and not (cmd == "perl" and not any(re.fullmatch(r"-[a-zA-Z]*i\S*", a) for a in args)):
+    def check_path(target):
+        t, rid = path_tier_detail(target, pol, ctx.cwd)
+        return ctx.bump(t, rid) if t else 0
+
+    if cmd in CD_COMMANDS:
+        dest = next((a for a in args if not a.startswith("-")), None)
+        if dest is None or dest == "~":
+            ctx.cwd = None
+        elif "$" in dest or re.search(r"[*?\[{]", dest):  # later relative writes cannot be placed: ask
+            best = max(best, ctx.bump(pol["default_tier"], "default-unknown"))
+        else:
+            ctx.cwd = normalize_path(_join(ctx.cwd, dest))
+    in_place = any(re.fullmatch(r"-[a-zA-Z]*i\S*", a) or a.startswith("--in-place") for a in args)
+    if cmd == "sed":
+        for a in args:
+            if not a.startswith("-"):
+                for m in SED_WRITE.finditer(a):
+                    best = max(best, check_path(m.group(1) or m.group(2)))
+    if cmd in DOWNLOAD_OUTPUT:
+        opts = DOWNLOAD_OUTPUT[cmd]
+        for k, a in enumerate(args):
+            key = a.lower() if opts[0] == "-outfile" else a
+            for opt in opts:
+                if key == opt and k + 1 < len(args):
+                    best = max(best, check_path(args[k + 1]))
+                elif key.startswith(opt + "=") or key.startswith(opt + ":"):
+                    best = max(best, check_path(a[len(opt) + 1:]))
+                elif len(opt) == 2 and a.startswith(opt) and len(a) > 2:  # curl -ofile
+                    best = max(best, check_path(a[2:]))
+    if cmd in PATH_WRITERS and not (cmd in ("sed", "perl") and not in_place):
         for a in args:
             if cmd == "dd":
                 if not a.startswith("of="):
                     continue
-            elif a.startswith("-") and "=" not in a:
+                target = a[3:]
+            elif a.startswith("-") and "=" in a:
+                target = a.split("=", 1)[1]
+            elif a.startswith("-") and ":" in a:  # PowerShell -Destination:path
+                target = a.split(":", 1)[1]
+            elif a.startswith("-") and not a.startswith("--") and len(a) > 2:  # value glued to a short option: -tDIR
+                target = a[2:]
+            elif a.startswith("-"):
                 continue
-            target = a.split("=", 1)[1] if "=" in a and (a.startswith("-") or cmd == "dd") else a
-            t, rid = path_tier_detail(target, pol)
-            if t:
-                best = max(best, ctx.bump(t, rid))
+            else:
+                target = a
+            best = max(best, check_path(target))
+    if cmd in COPY_LIKE:  # `cp settings.json .claude/` writes .claude/settings.json
+        positional, dest, k = [], None, 0
+        while k < len(args):
+            a, low = args[k], args[k].lower()
+            if a == "--":
+                positional += args[k + 1:]
+                break
+            if low in ("-t", "--target-directory") or (low.startswith("-dest") and "-destination".startswith(low)):
+                dest = args[k + 1] if k + 1 < len(args) else None
+                k += 2
+                continue
+            if low.startswith("--target-directory="):
+                dest = a.split("=", 1)[1]
+            elif low.startswith("-dest") and ":" in low:
+                dest = a.split(":", 1)[1]
+            elif a.startswith("-t") and len(a) > 2 and not a.startswith("--"):
+                dest = a[2:]
+            elif not a.startswith("-"):
+                positional.append(a)
+            k += 1
+        if dest is None and len(positional) >= 2:
+            dest, positional = positional[-1], positional[:-1]
+        if dest:
+            for src in positional:
+                name = re.split(r"[\\/]", src.rstrip("/\\"))[-1] or src
+                best = max(best, check_path(dest.rstrip("/\\") + "/" + name))
     if cmd in st["recursive_delete_commands"] and "C-recursive-delete" in pol["checks"]:
         recursive = force = False
         for a in args:
@@ -603,9 +719,10 @@ def rule_hits_tier3(text, ctx):
     return False
 
 
-def classify_detail(command, pol, windows=False):
-    """Return (tier, [(tier, rule_or_check_id), ...]) for a command line."""
-    ctx = Ctx(pol)
+def classify_detail(command, pol, windows=False, cwd=None):
+    """Return (tier, [(tier, rule_or_check_id), ...]) for a command line run in directory `cwd`
+    (relative to the project root; None = the root)."""
+    ctx = Ctx(pol, cwd)
     tier = classify_text(command, ctx, MAX_DEPTH, windows, {})
     hits = []
     for t, rid in ctx.hits:
@@ -622,6 +739,22 @@ def classify(command, pol, depth=None, windows=False):
 
 # ---------------------------------------------------------------- hook entry point
 
+def session_dir(payload):
+    """The call's working directory relative to the project root (CLAUDE_PROJECT_DIR, else the hook's own
+    working directory), or the absolute path when it lies outside; None when it is the root or unknown."""
+    cwd = payload.get("cwd")
+    if not isinstance(cwd, str) or not cwd:
+        return None
+    root = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
+    try:
+        rel = os.path.relpath(cwd, root).replace("\\", "/")
+    except ValueError:  # another drive on Windows
+        return cwd
+    if rel == ".":
+        return None
+    return cwd if rel == ".." or rel.startswith("../") else rel
+
+
 def judge(payload, pol):
     """Return (tier, subject, display, rule_ids) for a payload, or None for a tool the hook does not judge."""
     if not isinstance(payload, dict):
@@ -635,11 +768,11 @@ def judge(payload, pol):
         subject = subject if isinstance(subject, str) else ""
         if not subject:  # a write with no target cannot be judged: ask
             return pol["default_tier"], "", f"{tool} (no target path)", ["default-unknown"]
-        tier, rid = path_tier_detail(subject, pol)
+        tier, rid = path_tier_detail(subject, pol, session_dir(payload))
         return tier, subject, f"{tool} {subject}", [rid] if rid else []
     if tool in SHELL_TOOLS:
         subject = str(ti.get("command", ""))
-        tier, hits = classify_detail(subject, pol, windows=(tool == "PowerShell"))
+        tier, hits = classify_detail(subject, pol, windows=(tool == "PowerShell"), cwd=session_dir(payload))
         return tier, subject, subject, [rid for _, rid in hits]
     return None
 
