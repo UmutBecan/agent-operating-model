@@ -31,6 +31,7 @@ This is an example, not a sandbox: real isolation needs OS-level controls as wel
 import hashlib
 import json
 import os
+import posixpath
 import re
 import sys
 
@@ -84,8 +85,8 @@ def _build(pol, raw):
     seen, rules = set(), {t: [] for t in range(4)}
     for r in pol.get("rules", []):
         rid = r.get("id")
-        if not isinstance(rid, str) or not rid or rid in seen:
-            raise ValueError(f"rule id missing or duplicated: {rid!r}")
+        if not isinstance(rid, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+", rid) or rid in seen:
+            raise ValueError(f"rule id missing, duplicated or not [A-Za-z0-9_.-]: {rid!r}")
         seen.add(rid)
         if not r.get("rationale"):
             raise ValueError(f"rule {rid}: rationale is required")
@@ -93,8 +94,8 @@ def _build(pol, raw):
     paths = {"protected": [], "blocked": []}
     for r in pol.get("path_rules", []):
         rid = r.get("id")
-        if not isinstance(rid, str) or not rid or rid in seen:
-            raise ValueError(f"path rule id missing or duplicated: {rid!r}")
+        if not isinstance(rid, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+", rid) or rid in seen:
+            raise ValueError(f"path rule id missing, duplicated or not [A-Za-z0-9_.-]: {rid!r}")
         seen.add(rid)
         if r.get("kind") not in paths or not r.get("rationale"):
             raise ValueError(f"path rule {rid}: kind must be protected or blocked, and a rationale is required")
@@ -145,13 +146,49 @@ def path_tier(path, pol):
     return path_tier_detail(path, pol)[0]
 
 
+def normalize_path(path):
+    """The path as the file system will resolve it, for matching: "/" separators, "//" and "/./" collapsed,
+    ".." folded, and per component the Windows forms that open the same file removed (trailing dots and
+    spaces, an NTFS stream suffix such as "::$DATA"). 8.3 short names (CLAUDE~1) are not expanded."""
+    s = str(path).replace("\\", "/")
+    parts = []
+    for k, comp in enumerate(s.split("/")):
+        if ":" in comp and not (k == 0 and re.fullmatch(r"[A-Za-z]:", comp)):
+            comp = comp.split(":", 1)[0]  # "name::$DATA", "name:stream" open "name"
+        if comp not in (".", ".."):
+            comp = comp.rstrip(" .")
+        parts.append(comp)
+    s = "/".join(parts)
+    return posixpath.normpath(s) if s else s
+
+
+def _symlink_target(path):
+    """Where a path really points, relative to the working directory, when a symlink is involved; else None."""
+    try:
+        p = str(path)
+        if not p or "\0" in p:
+            return None
+        real, plain = os.path.realpath(p), os.path.abspath(p)
+        if os.path.normcase(real) == os.path.normcase(plain):
+            return None
+        try:
+            return os.path.relpath(real)
+        except ValueError:  # another drive on Windows
+            return real
+    except (OSError, ValueError):
+        return None
+
+
 def path_tier_detail(path, pol):
-    norm = str(path).replace("\\", "/")
+    cands = [str(path).replace("\\", "/"), normalize_path(path)]
+    target = _symlink_target(path)
+    if target:
+        cands.append(normalize_path(target))
     for rid, p in pol["blocked_paths"]:
-        if p.search(norm):
+        if any(p.search(c) for c in cands):
             return 3, rid
     for rid, p in pol["protected_paths"]:
-        if p.search(norm):
+        if any(p.search(c) for c in cands):
             return 2, rid
     return 0, None
 
@@ -165,6 +202,13 @@ OPS = re.compile(r">>|>&|&>>|&>|>\||>|<<<|<<|<&|<|\|\||&&|\|&|\||;;|;|&|\(|\)")
 REDIRECTS = {">", ">>", ">&", "&>", "&>>", ">|", "<", "<<", "<<<", "<&"}
 WRITE_REDIRECTS = {">", ">>", "&>", "&>>", ">|"}
 SEPARATORS = {"|", "||", "&&", "&", ";", ";;", "|&", "(", ")"}
+# Commands that create, change, move or remove the files named in their arguments. Their arguments are
+# checked against the path rules like a redirect target (sed only with -i, dd only of=).
+PATH_WRITERS = {"cp", "mv", "ln", "install", "touch", "mkdir", "rmdir", "rm", "rsync", "tee", "truncate", "chmod",
+                "chown", "chgrp", "unlink", "shred", "patch", "sed", "perl", "dd", "unzip", "tar",
+                "copy-item", "cpi", "copy", "move-item", "mi", "move", "ren", "rename-item", "rni", "new-item", "ni",
+                "set-content", "sc", "add-content", "ac", "out-file", "remove-item", "ri", "del", "erase", "rd",
+                "rmdir", "clear-content", "clc", "set-itemproperty", "xcopy", "robocopy"}
 
 
 class Unparseable(ValueError):
@@ -328,7 +372,9 @@ def _tokens_to_words(seg):
             target = seg[i + 1][0] if i + 1 < len(seg) and not seg[i + 1][1] else None
             if words and re.fullmatch(r"\d+", words[-1]):
                 words.pop()  # file descriptor number as in 2>/dev/null
-            if text in ("<<", "<<<", ">&", "<&"):
+            if text == ">&" and target is not None and not re.fullmatch(r"\d+-?|-", target):
+                redirects.append((">", target))  # bash: >&word with a file name writes stdout and stderr there
+            elif text in ("<<", "<<<", ">&", "<&"):
                 pass  # here-document/string data, or fd duplication such as 2>&1: not a path
             elif target is not None:
                 redirects.append((text, target))
@@ -481,6 +527,18 @@ def classify_words(words, env, ctx, depth, windows, redirects=()):
             branches = {re.sub(r"^refs/heads/", "", a.lstrip("+").split(":")[-1]) for a in rest if not a.startswith("-")}
             if force and branches & set(gl["protected_branches"]):
                 best = max(best, ctx.bump(pol["checks"]["C-force-push-protected"], "C-force-push-protected"))
+    if cmd in PATH_WRITERS and not (cmd == "sed" and not any(a.startswith(("-i", "--in-place")) for a in args)) \
+            and not (cmd == "perl" and not any(re.fullmatch(r"-[a-zA-Z]*i\S*", a) for a in args)):
+        for a in args:
+            if cmd == "dd":
+                if not a.startswith("of="):
+                    continue
+            elif a.startswith("-") and "=" not in a:
+                continue
+            target = a.split("=", 1)[1] if "=" in a and (a.startswith("-") or cmd == "dd") else a
+            t, rid = path_tier_detail(target, pol)
+            if t:
+                best = max(best, ctx.bump(t, rid))
     if cmd in st["recursive_delete_commands"] and "C-recursive-delete" in pol["checks"]:
         recursive = force = False
         for a in args:
@@ -566,10 +624,17 @@ def classify(command, pol, depth=None, windows=False):
 
 def judge(payload, pol):
     """Return (tier, subject, display, rule_ids) for a payload, or None for a tool the hook does not judge."""
+    if not isinstance(payload, dict):
+        raise ValueError("hook input is not a JSON object")
     tool = payload.get("tool_name")
-    ti = payload.get("tool_input", {}) or {}
+    ti = payload.get("tool_input") or {}
+    if tool in WRITE_TOOLS + SHELL_TOOLS and not isinstance(ti, dict):
+        raise ValueError("tool_input is not a JSON object")
     if tool in WRITE_TOOLS:
-        subject = str(ti.get("file_path", ti.get("notebook_path", "")))
+        subject = ti.get("file_path") or ti.get("notebook_path") or ""
+        subject = subject if isinstance(subject, str) else ""
+        if not subject:  # a write with no target cannot be judged: ask
+            return pol["default_tier"], "", f"{tool} (no target path)", ["default-unknown"]
         tier, rid = path_tier_detail(subject, pol)
         return tier, subject, f"{tool} {subject}", [rid] if rid else []
     if tool in SHELL_TOOLS:
@@ -618,7 +683,7 @@ def main():
                     raise
                 audit_chain.buffer_pending(log, "agent", action, subject[:200])
     except Exception as exc:  # fail closed
-        sys.stderr.write(f"Blocked: policy hook error ({type(exc).__name__}); failing closed\n")
+        sys.stderr.write(f"Blocked: policy hook error ({type(exc).__name__}: {str(exc)[:160]}); failing closed\n")
         sys.exit(2)
     if out:
         sys.stdout.write(out)

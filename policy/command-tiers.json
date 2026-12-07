@@ -231,7 +231,7 @@
     {
       "id": "P-command-tiers",
       "kind": "protected",
-      "pattern": "(^|/)policy/command-tiers\\.json$",
+      "pattern": "(^|/)(policy|hooks)/command-tiers\\.json$",
       "rationale": "The policy file is the gate itself."
     },
     {
@@ -267,7 +267,7 @@
     {
       "id": "P-hook-files",
       "kind": "protected",
-      "pattern": "(^|/)\\.claude/hooks/|(^|/)hooks/pretooluse_tiers\\.py$",
+      "pattern": "(^|/)\\.claude/hooks(/|$)|(^|/)hooks/pretooluse_tiers\\.py$",
       "rationale": "The hook and a copied policy are the enforcement itself; replacing them disables every other rule."
     },
     {
@@ -275,6 +275,12 @@
       "kind": "protected",
       "pattern": "(^|/)\\.mcp\\.json$",
       "rationale": "Each MCP server entry is a command that runs with the user's rights the next time a session starts."
+    },
+    {
+      "id": "P-claude-extensions",
+      "kind": "protected",
+      "pattern": "(^|/)\\.claude/(commands|agents|skills|output-styles)(/|$)",
+      "rationale": "Slash commands, subagents and skills are instructions (and, for skills, scripts) the agent follows in later sessions."
     }
   ],
   "checks": [

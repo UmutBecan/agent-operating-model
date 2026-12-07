@@ -34,10 +34,25 @@ class LoneRedirect(unittest.TestCase):
         self.assertIn((">", True), h.lex("echo x >out"))
 
     def test_every_operator_character_run_is_consumed(self):
-        for text in (">", ">>", ">|", "&>", "&>>", "2>&1", "<", "<<", "<<<", "|", "||", "&&", ";", ";;", "&", "()"):
+        for text in (">", ">>", ">|", "&>", "&>>", ">&", "<", "<<", "<<<", "<&", "|", "||", "|&", "&&", ";", ";;", "&", "()"):
             toks = h.lex(f"a {text} b")
-            joined = "".join(t for t, op in toks if op)
-            self.assertEqual(joined.replace("2", "").replace("1", ""), text.replace("2", "").replace("1", ""), text)
+            self.assertEqual("".join(t for t, op in toks if op), text, text)
+
+    def test_an_operator_run_the_lexer_cannot_match_fails_closed(self):
+        import re
+        saved = h.OPS
+        h.OPS = re.compile(r">>|\|")  # a deliberately incomplete operator table
+        try:
+            with self.assertRaises(h.Unparseable):
+                h.lex("echo x > out")
+        finally:
+            h.OPS = saved
+
+    def test_greater_ampersand_word_writes_a_file(self):
+        self.assertEqual(h.classify("echo x >&.git/hooks/pre-commit", POL), 3)
+        self.assertEqual(h.classify("echo x 1>& .claude/settings.json", POL), 2)
+        for cmd in ("ls 2>&1", "ls >&2", "ls 2>&-"):
+            self.assertEqual(h.classify(cmd, POL), 0, cmd)
 
     def test_single_redirect_to_blocked_path_is_blocked(self):
         for cmd in ("echo x > .git/hooks/pre-commit", "echo hi 1> .git/config", "git status && echo x >.git/hooks/post-checkout"):
@@ -64,6 +79,60 @@ class SelfProtection(unittest.TestCase):
                      ".claude/hooks/pretooluse_tiers.py", ".claude/hooks/command-tiers.json",
                      "hooks/pretooluse_tiers.py", "C:\\repo\\.mcp.json"):
             self.assertEqual(h.path_tier(path, POL), 2, path)
+
+    def test_file_changing_commands_are_checked_against_path_rules(self):
+        self.assertEqual(h.classify("cp evil.sh .git/hooks/pre-commit", POL), 3)
+        for cmd in ("cp new.json .claude/settings.json", "mv draft.json policy/command-tiers.json", "touch .mcp.json",
+                    "mkdir .claude/hooks", "cp --target-directory=.claude/hooks a", "sed -i s/a/b/ CLAUDE.md",
+                    "mkdir -p .claude/skills/x"):
+            self.assertEqual(h.classify(cmd, POL), 2, cmd)
+        self.assertEqual(h.classify("Copy-Item new.json .claude\\settings.json", POL, windows=True), 2)
+        self.assertEqual(h.classify("cp -r src build", POL), 1)
+
+    def test_paths_are_normalised_before_matching(self):
+        for path in (".claude//settings.json", ".claude/./settings.json", "x/../.claude/settings.json",
+                     ".claude/settings.json.", ".claude/settings.json ", ".claude/settings.json::$DATA",
+                     "hooks//pretooluse_tiers.py"):
+            self.assertEqual(h.path_tier(path, POL), 2, path)
+        self.assertEqual(h.normalize_path("C:\\repo\\.claude\\settings.json"), "C:/repo/.claude/settings.json")
+
+    def test_a_symlink_is_judged_by_its_target(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, ".claude"))
+            open(os.path.join(d, ".claude", "settings.json"), "w").close()
+            cwd = os.getcwd()
+            os.chdir(d)
+            try:
+                try:
+                    os.symlink(os.path.join(".claude", "settings.json"), "innocent.json")
+                except (OSError, NotImplementedError):
+                    self.skipTest("this account cannot create symlinks")
+                self.assertEqual(h.path_tier("innocent.json", POL), 2)
+            finally:
+                os.chdir(cwd)
+
+    def test_a_write_without_a_target_asks(self):
+        for ti in ({}, None, {"file_path": ""}):
+            self.assertEqual(h.judge({"tool_name": "Write", "tool_input": ti}, POL)[0], 2, ti)
+        self.assertEqual(h.judge({"tool_name": "NotebookEdit", "tool_input": {"file_path": "", "notebook_path": ".git/x"}}, POL)[0], 3)
+
+    def test_malformed_tool_input_fails_closed_with_a_reason(self):
+        code, _, err = run({"tool_name": "Bash", "tool_input": "rm -rf /"})
+        self.assertEqual(code, 2)
+        self.assertIn("tool_input is not a JSON object", err)
+
+    def test_rule_ids_must_be_plain(self):
+        import copy
+        with open(os.path.join(ROOT, "policy", "command-tiers.json"), encoding="utf-8") as f:
+            pol = json.load(f)
+        bad = copy.deepcopy(pol)
+        bad["rules"][0]["id"] = "T0-x\nforged line"
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "p.json")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(bad, f)
+            with self.assertRaises(ValueError):
+                h.load_policy(path)
 
     def test_reading_settings_is_free(self):
         self.assertEqual(h.classify("cat .claude/settings.json", POL), 0)

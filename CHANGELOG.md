@@ -4,9 +4,14 @@ Format follows Keep a Changelog; versions follow Semantic Versioning. Dates are 
 
 ## [Unreleased]
 ### Security
-- Hook: a lone `>` redirect was dropped by the lexer, so its target was never checked against the path rules. `echo x > .git/hooks/pre-commit`, `echo '{}' > policy/command-tiers.json` and `cat new.md > CLAUDE.md` were tier 0. Fixed; an operator run the lexer cannot fully match is now unparseable (fail closed) instead of being dropped. 13 corpus cases added (`redirect-self`): 8 false allows before, 0 after.
-- Policy 1.1.0: `.claude/settings.json`, `.claude/settings.local.json`, `.claude/hooks/`, `hooks/pretooluse_tiers.py` and `.mcp.json` are protected paths (ask). An agent could otherwise rewrite the settings or the hook that enforce every other rule.
-- CI: `permissions: contents: read`, actions pinned to a commit SHA, `persist-credentials: false`, a 15-minute timeout; Python 3.13 added to the matrix.
+- Hook: a lone `>` redirect was dropped by the lexer, so its target was never checked against the path rules. `echo x > .git/hooks/pre-commit`, `echo '{}' > policy/command-tiers.json` and `cat new.md > CLAUDE.md` were tier 0. Fixed. A defensive guard now makes an operator run the lexer cannot fully match unparseable (fail closed) instead of dropping it; with the current operator table it does not fire, and a test covers it.
+- Hook: `>&word` with a file name is a write redirect (bash sends stdout and stderr there); `2>&1`, `>&2` and `>&-` are still fd duplication.
+- Hook: the arguments of commands that create, change, move or remove files (`cp`, `mv`, `ln`, `install`, `touch`, `mkdir`, `rm`, `rsync`, `tee`, `truncate`, `chmod`, `sed -i`, `dd of=`, `Copy-Item`, `Move-Item`, `Set-Content` and similar) are checked against the path rules. `cp evil.sh .git/hooks/pre-commit` was tier 1.
+- Hook: paths are normalised before matching (`//`, `/./`, `..`, and the Windows forms that open the same file: trailing dots and spaces, `::$DATA`). A path that goes through a symlink is also judged by its target. 8.3 short names (`CLAUDE~1`) are not expanded.
+- Hook: a Write/Edit/NotebookEdit call with no target path asks instead of allowing; a `tool_input` that is not an object fails closed with the reason in the message. Rule ids must match `[A-Za-z0-9_.-]+`.
+- Corpus: 25 cases added (`redirect-self`). The 0.x hook had 8 false allows on the first 13; the first fix in this release still had 8 on the next 12; now 0 of 210.
+- Policy 1.1.0: `.claude/settings.json`, `.claude/settings.local.json`, `.claude/hooks/`, `.claude/commands|agents|skills|output-styles/`, `hooks/pretooluse_tiers.py`, `hooks/command-tiers.json` and `.mcp.json` are protected paths (ask). An agent could otherwise rewrite the settings or the hook that enforce every other rule, or plant instructions for later sessions.
+- CI: `permissions: contents: read`, actions pinned to a commit SHA (checkout v4.4.0, setup-python v5.6.0), `persist-credentials: false`, a 15-minute timeout, superseded pull-request runs cancelled; Python 3.13 added to the matrix.
 ### Added
 - `policy/command-tiers.json`: the tier rules as a versioned, reviewable policy (rule ids, rationale, strict loading, fail-closed on a missing or invalid file); `policy/README.md`. `hooks/policy.json` (0.1.0 format) still loads.
 - `tests/corpus/bypass_cases.jsonl` (185 evasion cases) and `tools/replay_corpus.py` (confusion summary, exit 1 on a false allow); CI runs it with `--strict`. On the same corpus the 0.1.0 hook had 22 false allows and 31 under-blocks; the hardened hook has 0 and 0. Not a security boundary.
@@ -14,8 +19,8 @@ Format follows Keep a Changelog; versions follow Semantic Versioning. Dates are 
 ### Fixed
 - `scripts/audit_chain.py`: `append` and `verify` now hold an exclusive lock on a sidecar file (`LOG.lock`; fcntl, msvcrt on Windows) so parallel hook processes no longer fork the chain (issue #1). The log itself is never locked, so a reader cannot fail on Windows while a writer is running. A damaged tail is refused with a clear error instead of being chained onto; `verify` reports it as BROKEN instead of crashing. Tests: `tests/test_audit_chain_concurrency.py` (6 parallel writers, 120 entries) and `tests/test_audit_chain_verify_race.py` (`verify` while writers run). Recovery steps: `docs/hook-failure-modes.md`.
 ### Changed
-- Block and ask messages name the rule ids that decided them (`[T3-rm-recursive-force, ...]`), and audit entries record those ids and the first 12 hex digits of the policy file's SHA-256, so a decision can be traced to the exact rule and policy file. The command is classified once per call instead of twice.
-- Tests: `tests/test_self_protection.py` (103 tests in total, was 90).
+- Block and ask messages name the rule ids that decided them (`[T3-rm-recursive-force, ...]`), and audit entries record those ids and the first 12 hex digits of the policy file's SHA-256, so a decision can be traced to the exact rule and policy file. With `AUDIT_LOG` set, the command is classified once per call instead of twice.
+- Tests: `tests/test_self_protection.py` (111 tests in total, was 90).
 - Hook: shell-aware tokenizer, nested wrapper unwrapping, simple variable resolution, `rm`/`Remove-Item` flag parsing, `find`/`xargs`/`eval`/`source` handling, git global options, redirect targets checked against protected and blocked paths, secret files caught for any command. Audit entries record the policy version.
 - Policy: `dd if=` is now matched (the 0.1.0 pattern could not match it); `npx` no longer tier 0 (`npx test` runs a downloaded package); `git branch -D`, `rg --pre`, `git diff --output`, `date -s` and similar tier-0 commands with side effects now ask.
 

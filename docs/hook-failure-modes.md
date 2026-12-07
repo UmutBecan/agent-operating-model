@@ -12,10 +12,10 @@ A hook is only a control if it fails safely. These are the failure patterns that
 | File edits bypass a Bash-only hook | `Write`/`Edit` can change `.env` or CI files directly | `protected_paths` (ask) and `blocked_paths` (block) for Write/Edit/MultiEdit/NotebookEdit | `FileWrites` |
 | Nothing records what was decided | No evidence after an incident | Tier 1, 2 and 3 decisions go to the hash-chained log when `AUDIT_LOG` is set | `AuditOfEveryDecision` |
 | The agent edits its own rules | The gate is removed by the thing it gates | `policy/command-tiers.json`, `hooks/policy.json` and `CLAUDE.md` are protected paths (ask) | `FileWrites`, `test_new_policy_protects_itself` |
-| Evasion: variables, quoting, absolute paths, newlines, decoded payloads | A regex per segment misses `X=rm; $X -rf y`, `"rm" -rf`, `/bin/rm -r -f`, a newline-chained command | Tokenizer, variable resolution, `rm`/`Remove-Item` flag parsing, unresolved names and uninspectable shells are tier 2 or higher | 198-case corpus, `python tools/replay_corpus.py` |
+| Evasion: variables, quoting, absolute paths, newlines, decoded payloads | A regex per segment misses `X=rm; $X -rf y`, `"rm" -rf`, `/bin/rm -r -f`, a newline-chained command | Tokenizer, variable resolution, `rm`/`Remove-Item` flag parsing, unresolved names and uninspectable shells are tier 2 or higher | 210-case corpus, `python tools/replay_corpus.py` |
 | Policy file invalid or incomplete | A typo silently weakens a rule | Strict schema: unknown schema, duplicate id, missing rationale, bad regex or missing check exits 2 | `StrictLoading` in `tests/test_policy_file.py` |
 
-| Parallel hooks write the audit log at the same time | Two entries chain onto one predecessor (erify reports BROKEN with no tampering); a half-written line crashes readers | ppend and erify hold an exclusive lock on the sidecar LOG.lock file; a damaged tail is refused, not chained onto; erify reports the line instead of crashing | 	ests/test_audit_chain_concurrency.py, 	ests/test_audit_chain_verify_race.py |
+| Parallel hooks write the audit log at the same time | Two entries chain onto one predecessor (`verify` reports BROKEN with no tampering); a half-written line crashes readers | `append` and `verify` hold an exclusive lock on the sidecar `LOG.lock` file; a damaged tail is refused, not chained onto; `verify` reports the line instead of crashing | `tests/test_audit_chain_concurrency.py`, `tests/test_audit_chain_verify_race.py` |
 
 ## Not covered (known limits)
 - Obfuscated commands (encoded payloads, variables built at runtime, `read`, loops, aliases and functions defined in earlier calls) are not understood; they are tier 2 (ask) when the hook can see that it cannot tell, which is the fail-closed default, not a guarantee. The hook resolves only literal assignments in the same command line.
@@ -26,7 +26,7 @@ A hook is only a control if it fails safely. These are the failure patterns that
 
 ## Recovering a damaged audit log
 
-A crash in the middle of a write can leave a partial last line. Until it is repaired, ppend refuses and the hook blocks commands (fail closed, by design). Repair by hand; the tool never truncates the log for you, because silent truncation would hide the damage it is meant to show.
+A crash in the middle of a write can leave a partial last line. Until it is repaired, `append` refuses and the hook blocks commands (fail closed, by design). Repair by hand; the tool never truncates the log for you, because silent truncation would hide the damage it is meant to show.
 
 1. Stop agents that write to the log.
 2. Copy the log file to a backup location.
