@@ -70,7 +70,7 @@ class LoneRedirect(unittest.TestCase):
 
 class SelfProtection(unittest.TestCase):
     def test_policy_version_and_rules(self):
-        self.assertEqual(POL["version"], "1.1.0")
+        self.assertIn(POL["version"], ("1.1.0", "1.2.0"))  # 1.1.0 added these rules; 1.2.0 keeps them
         ids = {rid for rid, _ in POL["protected_paths"]}
         self.assertTrue({"P-claude-settings", "P-hook-files", "P-mcp-config"} <= ids)
 
@@ -163,12 +163,13 @@ class RuleIdsInOutput(unittest.TestCase):
             self.assertEqual(audit_chain.verify(log), 0)
             with open(log, encoding="utf-8") as f:
                 entry = json.loads(f.readline())
-            self.assertIn("policy 1.1.0 sha256:" + POL["sha256"][:12], entry["action"])
+            self.assertIn(f"policy {POL['version']} sha256:" + POL["sha256"][:12], entry["action"])
             self.assertIn("[", entry["action"])
 
     def test_untracked_tools_are_not_judged(self):
-        self.assertIsNone(h.judge({"tool_name": "Read", "tool_input": {"file_path": ".env"}}, POL))
-        self.assertEqual(h.decide({"tool_name": "Read", "tool_input": {}}, POL), (0, None, ""))
+        # Read is judged since policy 1.2.0 (secret-read rules); WebFetch is still not judged
+        self.assertIsNone(h.judge({"tool_name": "WebFetch", "tool_input": {"url": "https://example.com"}}, POL))
+        self.assertEqual(h.decide({"tool_name": "WebFetch", "tool_input": {}}, POL), (0, None, ""))
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 {
   "schema": "command-tiers/1",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Command tiers for the PreToolUse hook. Review changes like code: every rule has an id and a rationale, and every rule needs a test or a corpus case. Defense in depth, not a security boundary. See policy/README.md.",
   "default_tier": 2,
   "rules": [
@@ -238,19 +238,22 @@
       "id": "B-dotenv",
       "kind": "blocked",
       "pattern": "(^|/)\\.env($|\\.)",
-      "rationale": "Secrets."
+      "rationale": "Secrets.",
+      "read": true
     },
     {
       "id": "B-ssh-keys",
       "kind": "blocked",
       "pattern": "(^|/)id_(rsa|ed25519)",
-      "rationale": "Private keys."
+      "rationale": "Private keys.",
+      "read": true
     },
     {
       "id": "B-pem",
       "kind": "blocked",
       "pattern": "\\.pem$",
-      "rationale": "Certificates and keys."
+      "rationale": "Certificates and keys.",
+      "read": true
     },
     {
       "id": "B-dot-git",
@@ -338,6 +341,11 @@
       "id": "C-depth-exceeded",
       "tier": 2,
       "rationale": "Wrappers nested more than four deep (bash -c inside bash -c ...)."
+    },
+    {
+      "id": "C-archive-contents",
+      "tier": 2,
+      "rationale": "tar -x, unzip, Expand-Archive, patch, git apply or git am whose archive or patch cannot be read when the hook runs (stdin, a pipe, a missing or very large file): the files it writes are unknown, so a human decides. A readable archive or patch is judged by the paths inside it."
     }
   ],
   "structure": {
@@ -482,6 +490,42 @@
       "-J",
       "-R",
       "-S"
+    ]
+  },
+  "mcp": {
+    "default_tier": 2,
+    "rules": [
+      {
+        "id": "M-read-only",
+        "tier": 0,
+        "pattern": "^mcp__.+__(get|list|search|read|fetch|view|query|describe|show|find|inspect|status|count|lookup)(_[a-z0-9_]*)?$",
+        "rationale": "MCP tools whose name says they only read. The name is the server's claim, not a guarantee; path inputs of these tools are still checked against the read rules (secrets)."
+      }
+    ],
+    "path_keys": [
+      "path",
+      "file_path",
+      "filepath",
+      "filename",
+      "file",
+      "destination",
+      "dest",
+      "target",
+      "target_path",
+      "new_path",
+      "source",
+      "source_path",
+      "directory",
+      "dir",
+      "output",
+      "output_path",
+      "uri",
+      "notebook_path",
+      "paths",
+      "files",
+      "file_paths",
+      "sources",
+      "targets"
     ]
   }
 }

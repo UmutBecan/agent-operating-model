@@ -11,7 +11,8 @@ policy is tier 3. A hook that crashes can let the action proceed, so everything 
 wrapped and exits 2 on error.
 
 Wire it in .claude/settings.json (check the hook format against your Claude Code version):
-  {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command",
+  {"hooks": {"PreToolUse": [{"matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|Read|Grep|Glob|mcp__.*",
+     "hooks": [{"type": "command",
      "command": "python3 /path/to/hooks/pretooluse_tiers.py"}]}]}}
 
 Policy: policy/command-tiers.json (versioned rules with ids and rationale; see policy/README.md).
@@ -35,15 +36,27 @@ import os
 import posixpath
 import re
 import sys
+import tarfile
+import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SHELL_TOOLS = ("Bash", "PowerShell")
 WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
+READ_TOOLS = {"Read": ("file_path",), "Grep": ("path", "glob"), "NotebookRead": ("notebook_path",)}  # secret-read rules only
+MCP_PREFIX = "mcp__"
+ARCHIVE_MAX_BYTES = 200 * 1024 * 1024  # larger archives are not listed: ask
+ARCHIVE_MAX_MEMBERS = 20000
 SCHEMA = "command-tiers/1"
 MAX_DEPTH = 4
 KEYWORDS = ("{", "}", "!", "if", "then", "else", "elif", "fi", "do", "done", "while", "until")  # shell grammar, no command
 CHECK_IDS = ("C-recursive-delete", "C-force-push-protected", "C-shell-uninspectable", "C-eval", "C-source",
-             "C-opaque-command-name", "C-find-delete", "C-substitution", "C-unparseable", "C-depth-exceeded", "C-git-config-override")
+             "C-opaque-command-name", "C-find-delete", "C-substitution", "C-unparseable", "C-depth-exceeded", "C-git-config-override",
+             "C-archive-contents")
+DEFAULT_MCP = {"default_tier": 2, "rules": {t: [] for t in range(4)},
+               "path_keys": ("path", "file_path", "filepath", "filename", "file", "destination", "dest", "target",
+                             "target_path", "new_path", "source", "source_path", "directory", "dir", "output",
+                             "output_path", "uri", "notebook_path", "paths", "files", "file_paths",
+                             "sources", "targets")}
 LEGACY_STRUCTURE = {  # what the 0.1.0 hook assumed; used only for the legacy policy format
     "shells": {"posix": ["bash", "sh", "zsh"], "powershell": ["pwsh", "powershell"], "cmd": ["cmd"]},
     "prefix_commands": {"sudo": {}, "env": {}},
@@ -73,7 +86,8 @@ def _build_legacy(pol, raw):
     paths = {k: [(f"legacy-{k}-{i + 1}", _compile(p, k)) for i, p in enumerate(pol.get(k, []))] for k in ("protected_paths", "blocked_paths")}
     return {"format": "legacy", "version": "legacy", "sha256": hashlib.sha256(raw).hexdigest(), "rules": rules,
             "protected_paths": paths["protected_paths"], "blocked_paths": paths["blocked_paths"],
-            "structure": LEGACY_STRUCTURE, "checks": dict(LEGACY_CHECKS), "default_tier": 2}
+            "structure": LEGACY_STRUCTURE, "checks": dict(LEGACY_CHECKS), "default_tier": 2,
+            "read_paths": [], "mcp": DEFAULT_MCP}
 
 
 def _build(pol, raw):
@@ -92,7 +106,7 @@ def _build(pol, raw):
         if not r.get("rationale"):
             raise ValueError(f"rule {rid}: rationale is required")
         rules[_tier(r.get("tier"), rid)].append((rid, _compile(r.get("pattern", ""), rid)))
-    paths = {"protected": [], "blocked": []}
+    paths, read_paths = {"protected": [], "blocked": []}, []
     for r in pol.get("path_rules", []):
         rid = r.get("id")
         if not isinstance(rid, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+", rid) or rid in seen:
@@ -101,6 +115,11 @@ def _build(pol, raw):
         if r.get("kind") not in paths or not r.get("rationale"):
             raise ValueError(f"path rule {rid}: kind must be protected or blocked, and a rationale is required")
         paths[r["kind"]].append((rid, _compile(r.get("pattern", ""), rid)))
+        if r.get("read", False) is not False:
+            if r.get("read") is not True or r["kind"] != "blocked":
+                raise ValueError(f"path rule {rid}: read must be true or absent, and only on a blocked rule")
+            read_paths.append(paths[r["kind"]][-1])
+    mcp = _build_mcp(pol.get("mcp"), seen)
     checks = {}
     for c in pol.get("checks", []):
         if c.get("id") not in CHECK_IDS or not c.get("rationale"):
@@ -117,7 +136,29 @@ def _build(pol, raw):
             raise ValueError(f"structure lacks {key!r}")
     return {"format": SCHEMA, "version": version, "sha256": hashlib.sha256(raw).hexdigest(), "rules": rules,
             "protected_paths": paths["protected"], "blocked_paths": paths["blocked"], "structure": structure,
-            "checks": checks, "default_tier": default_tier}
+            "checks": checks, "default_tier": default_tier, "read_paths": read_paths, "mcp": mcp}
+
+
+def _build_mcp(sec, seen):
+    """The optional "mcp" section: tiers for MCP tools by name, and which input keys hold paths."""
+    if sec is None:
+        return DEFAULT_MCP
+    if not isinstance(sec, dict):
+        raise ValueError("mcp must be an object")
+    out = {"default_tier": _tier(sec.get("default_tier", 2), "mcp.default_tier"), "rules": {t: [] for t in range(4)}}
+    for r in sec.get("rules", []):
+        rid = r.get("id")
+        if not isinstance(rid, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+", rid) or rid in seen:
+            raise ValueError(f"mcp rule id missing, duplicated or not [A-Za-z0-9_.-]: {rid!r}")
+        seen.add(rid)
+        if not r.get("rationale"):
+            raise ValueError(f"mcp rule {rid}: rationale is required")
+        out["rules"][_tier(r.get("tier"), rid)].append((rid, _compile(r.get("pattern", ""), rid)))
+    keys = sec.get("path_keys", list(DEFAULT_MCP["path_keys"]))
+    if not isinstance(keys, list) or not all(isinstance(k, str) for k in keys):
+        raise ValueError("mcp.path_keys must be a list of strings")
+    out["path_keys"] = tuple(k.lower() for k in keys)
+    return out
 
 
 def _policy_path(path):
@@ -220,6 +261,33 @@ def _symlink_target(path, base=None):
         return None
 
 
+def _long_path(path):
+    """Windows only: expand 8.3 short components (CLAUDE~1.MD) of the longest existing prefix. None otherwise."""
+    if os.name != "nt" or not re.search(r"~\d", str(path)):
+        return None
+    try:
+        import ctypes
+        full = os.path.abspath(str(path))
+        head, tail = full, ""
+        while head and not os.path.exists(head):
+            head, rest = os.path.split(head)
+            if not rest:
+                return None
+            tail = os.path.join(rest, tail) if tail else rest
+        buf = ctypes.create_unicode_buffer(32768)
+        if not ctypes.windll.kernel32.GetLongPathNameW(head, buf, len(buf)):
+            return None
+        longp = os.path.join(buf.value, tail) if tail else buf.value
+        if os.path.normcase(longp) == os.path.normcase(full):
+            return None
+        try:
+            return os.path.relpath(longp)
+        except ValueError:
+            return longp
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
 def path_tier_detail(path, pol, base=None):
     """(tier, rule id) for a path written from directory `base` (relative to the project; None = here)."""
     cands = []
@@ -230,6 +298,9 @@ def path_tier_detail(path, pol, base=None):
         target = _symlink_target(p, base)
         if target:
             cands.append(normalize_path(target))
+        longp = _long_path(_join(base, p))
+        if longp:
+            cands.append(normalize_path(longp))
     for rid, p in pol["blocked_paths"]:
         if any(p.search(c) for c in cands):
             return 3, rid
@@ -629,6 +700,73 @@ def classify_words(words, env, ctx, depth, windows, redirects=()):
             else:
                 target = a
             best = max(best, check_path(target))
+    def check_members(names, dest, rid_unread="C-archive-contents"):
+        """names None = the archive or patch could not be read: ask."""
+        if names is None:
+            return ctx.bump(pol["checks"].get(rid_unread, 2), rid_unread)
+        worst = 0
+        for n in names:
+            worst = max(worst, check_path(_join(dest, n) if dest else n))
+        return worst
+
+    if cmd == "tar":
+        mode = args[0] if args and not args[0].startswith("-") else ""
+        extract = "x" in mode or any(a in ("-x", "--extract", "--get") or re.fullmatch(r"-[a-zA-Z]*x[a-zA-Z]*", a) for a in args)
+        if extract:
+            archive, dest = None, None
+            for k, a in enumerate(args):
+                if a in ("-C", "--directory") and k + 1 < len(args):
+                    dest = args[k + 1]
+                elif a.startswith("--directory="):
+                    dest = a.split("=", 1)[1]
+                elif a.startswith("--file="):
+                    archive = a.split("=", 1)[1]
+                elif (a == "-f" or re.fullmatch(r"-[a-zA-Z]*f", a) or (k == 0 and a == mode and "f" in mode)) and k + 1 < len(args):
+                    archive = args[k + 1]
+            best = max(best, check_members(_archive_names(archive, ctx.cwd), dest))
+    if cmd == "unzip":
+        archive = next((a for a in args if not a.startswith("-")), None)
+        dest = next((args[k + 1] for k, a in enumerate(args) if a == "-d" and k + 1 < len(args)), None)
+        if not any(a in ("-l", "-t", "-v", "-Z") for a in args):  # listing and testing write nothing
+            best = max(best, check_members(_archive_names(archive, ctx.cwd), dest))
+    if cmd == "expand-archive":
+        named, positional, k = {}, [], 0
+        while k < len(args):
+            low = args[k].lower()
+            if low.startswith("-") and ":" in low:
+                named[low.split(":", 1)[0]] = args[k].split(":", 1)[1]
+            elif low.startswith("-") and k + 1 < len(args):
+                named[low] = args[k + 1]
+                k += 1
+            elif not low.startswith("-"):
+                positional.append(args[k])
+            k += 1
+        archive = next((v for key, v in named.items() if key in ("-path", "-literalpath")), positional[0] if positional else None)
+        dest = next((v for key, v in named.items() if "-destinationpath".startswith(key) and len(key) > 2),
+                    positional[1] if len(positional) > 1 else None)
+        best = max(best, check_members(_archive_names(archive, ctx.cwd), dest))
+    if cmd == "patch":
+        source = next((args[k + 1] for k, a in enumerate(args) if a in ("-i", "--input") and k + 1 < len(args)), None)
+        source = source or next((a.split("=", 1)[1] for a in args if a.startswith("--input=")), None)
+        source = source or next((t for op, t in redirects if op == "<"), None)
+        named = [a for a in args if not a.startswith("-")]
+        if named:  # `patch FILE [PATCHFILE]`: the file to patch is named
+            best = max(best, check_path(named[0]))
+        best = max(best, check_members(_patch_names(source, ctx.cwd), None))
+    if cmd == "git":
+        sub, rest = _git_sub(args, st["git"])
+        if sub in ("apply", "am"):
+            files = [a for a in rest if not a.startswith("-")] or [t for op, t in redirects if op == "<"]
+            if not files:
+                best = max(best, check_members(None, None))
+            for f in files:
+                if not any(a in ("--stat", "--numstat", "--summary", "--check") for a in rest) or sub == "am":
+                    best = max(best, check_members(_patch_names(f, ctx.cwd), None))
+        elif sub in ("checkout", "restore"):
+            paths = rest[rest.index("--") + 1:] if "--" in rest else (
+                [a for a in rest if not a.startswith("-")] if sub == "restore" else [])
+            for p in paths:
+                best = max(best, check_path(p))
     if cmd in COPY_LIKE:  # `cp settings.json .claude/` writes .claude/settings.json
         positional, dest, k = [], None, 0
         while k < len(args):
@@ -719,6 +857,119 @@ def rule_hits_tier3(text, ctx):
     return False
 
 
+def _git_sub(args, gl):
+    j = 0
+    while j < len(args) and args[j].startswith("-"):
+        j += 2 if args[j] in gl["value_global_opts"] else 1
+    return (args[j], args[j + 1:]) if j < len(args) else (None, [])
+
+
+def _archive_names(archive, base):
+    """Member names of a tar or zip archive, or None when it cannot be read (missing, stdin, too large)."""
+    if not archive or archive == "-" or "$" in archive:
+        return None
+    path = _join(base, archive)
+    try:
+        if os.path.getsize(path) > ARCHIVE_MAX_BYTES:
+            return None
+        if zipfile.is_zipfile(path):
+            with zipfile.ZipFile(path) as z:
+                names = z.namelist()
+        else:
+            with tarfile.open(path, "r:*") as t:
+                names = []
+                for m in t:
+                    names.append(m.name)
+                    if m.issym() or m.islnk():
+                        names.append(posixpath.join(posixpath.dirname(m.name), m.linkname))
+                    if len(names) > ARCHIVE_MAX_MEMBERS:
+                        return None
+        return names if len(names) <= ARCHIVE_MAX_MEMBERS else None
+    except (OSError, tarfile.TarError, zipfile.BadZipFile, ValueError, EOFError):
+        return None
+
+
+def _patch_names(source, base):
+    """Paths a unified or git diff writes, with and without its first component (a/, b/ or -p1).
+    None when the patch cannot be read (stdin, missing, too large)."""
+    if not source or source == "-" or "$" in source:
+        return None
+    try:
+        path = _join(base, source)
+        if os.path.getsize(path) > ARCHIVE_MAX_BYTES:
+            return None
+        names = []
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                m = re.match(r"(?:\+\+\+|---) (\S+)|(?:rename|copy) to (\S+)|diff --git (\S+) (\S+)", line)
+                if not m:
+                    continue
+                for n in m.groups():
+                    if n and n != "/dev/null":
+                        names.append(n)
+                        if "/" in n:
+                            names.append(n.split("/", 1)[1])
+        return names
+    except (OSError, ValueError):
+        return None
+
+
+def judge_mcp(tool, ti, pol):
+    """MCP tools: tier by tool name (policy "mcp" rules, else its default), and every path-like input value
+    checked against the path rules (read rules only, for a tool the rules call tier 0)."""
+    sec = pol.get("mcp", DEFAULT_MCP)
+    tier, rids = sec["default_tier"], ["mcp-default"]
+    for t in (3, 2, 1, 0):
+        hit = next((rid for rid, p in sec["rules"][t] if p.search(tool)), None)
+        if hit:
+            tier, rids = t, [hit]
+            break
+    for value in _path_values(ti, sec["path_keys"]):
+        if tier == 0:
+            t, rid = _read_tier(value, pol)
+        else:
+            t, rid = path_tier_detail(value, pol)
+        if t > tier:
+            tier, rids = t, [rid]
+        elif t and t == tier and rid not in rids:
+            rids.append(rid)
+    return tier, rids
+
+
+def _path_values(obj, keys, depth=0, out=None):
+    out = [] if out is None else out
+    if depth > 6 or len(out) > 500:
+        return out
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            named = str(k).lower() in keys
+            if isinstance(v, str) and named:
+                out.append(re.sub(r"^file://(localhost)?", "", v))
+            elif isinstance(v, list) and named:
+                out.extend(re.sub(r"^file://(localhost)?", "", x) for x in v if isinstance(x, str))
+                _path_values([x for x in v if isinstance(x, (dict, list))], keys, depth + 1, out)
+            elif isinstance(v, (dict, list)):
+                _path_values(v, keys, depth + 1, out)
+    elif isinstance(obj, list):
+        for v in obj:
+            if isinstance(v, (dict, list)):
+                _path_values(v, keys, depth + 1, out)
+    return out
+
+
+def _read_tier(path, pol, base=None):
+    """Tier for reading a path: only blocked rules marked "read" apply (secrets)."""
+    for p in _word_paths(path, base):
+        cands = [str(p).replace("\\", "/"), normalize_path(p)]
+        target = _symlink_target(p, base)
+        if target:
+            cands.append(normalize_path(target))
+        for rid, rx in pol.get("read_paths", []):
+            if any(rx.search(c) for c in cands):
+                return 3, rid
+    return 0, None
+
+
 def classify_detail(command, pol, windows=False, cwd=None):
     """Return (tier, [(tier, rule_or_check_id), ...]) for a command line run in directory `cwd`
     (relative to the project root; None = the root)."""
@@ -774,6 +1025,27 @@ def judge(payload, pol):
         subject = str(ti.get("command", ""))
         tier, hits = classify_detail(subject, pol, windows=(tool == "PowerShell"), cwd=session_dir(payload))
         return tier, subject, subject, [rid for _, rid in hits]
+    if tool in READ_TOOLS:
+        if not isinstance(ti, dict):
+            raise ValueError("tool_input is not a JSON object")
+        worst, rid_hit, shown = 0, None, ""
+        for key in READ_TOOLS[tool]:
+            v = ti.get(key)
+            if isinstance(v, str) and v:
+                t, rid = _read_tier(v, pol, session_dir(payload))
+                shown = shown or v
+                if t > worst:
+                    worst, rid_hit, shown = t, rid, v
+        return worst, shown, f"{tool} {shown}", [rid_hit] if rid_hit else []
+    if isinstance(tool, str) and tool.startswith(MCP_PREFIX):
+        if not isinstance(ti, dict):
+            raise ValueError("tool_input is not a JSON object")
+        tier, rids = judge_mcp(tool, ti, pol)
+        try:
+            shown = json.dumps(ti, sort_keys=True, ensure_ascii=False)[:160]
+        except (TypeError, ValueError):
+            shown = ""
+        return tier, f"{tool} {shown}", f"{tool} {shown}", rids
     return None
 
 

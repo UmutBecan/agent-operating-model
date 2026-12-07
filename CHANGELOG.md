@@ -4,6 +4,17 @@ Format follows Keep a Changelog; versions follow Semantic Versioning. Dates are 
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-08
+### Security
+- Hook: MCP tools (`mcp__server__tool`) are judged. Policy 1.2.0 adds an `mcp` section: tools whose name says they only read (`get_`, `list_`, `search_`, `read_` ...) are tier 0, every other MCP tool asks by default, and every path-like input value (`path`, `destination`, `paths[]`, `file://` URIs, nested objects) is checked against the path rules. A read-only tool still cannot read a secret file.
+- Hook: `Read`, `Grep` and `NotebookRead` are judged against path rules marked `"read": true` (policy 1.2.0: `.env*`, private keys, `.pem`). Other reads stay free.
+- Hook: `tar -x`, `unzip`, `Expand-Archive`, `patch`, `git apply` and `git am` are judged by the paths inside the archive or patch (tar link targets and diff rename targets included). When the archive or patch cannot be read (a pipe, stdin, a missing or very large file), the new check `C-archive-contents` asks.
+- Hook: paths named to `git checkout ... -- path` and `git restore` are checked against the path rules (`git checkout HEAD~3 -- CLAUDE.md` was tier 1).
+- Hook: Windows 8.3 short names (`CLAUDE~1.MD`, `.CLAUD~1\settings.json`) are expanded explicitly with GetLongPathNameW. Measured: for existing paths 0.2.0 already resolved them through the symlink check (`realpath`), which the documentation said it did not; the explicit expansion no longer depends on that.
+### Changed
+- The example settings and `docs/hook-setup.md` register the hook for `Read|Grep|mcp__.*` as well.
+- Corpus: 4 cases added (225 in total; 1 false allow before, 0 after). Tests: `tests/test_mcp_archives_shortnames.py` (172 tests in total).
+
 ## [0.2.0] - 2026-12-07
 ### Security
 - Hook: a lone `>` redirect was dropped by the lexer, so its target was never checked against the path rules. `echo x > .git/hooks/pre-commit`, `echo '{}' > policy/command-tiers.json` and `cat new.md > CLAUDE.md` were tier 0. Fixed. A defensive guard now makes an operator run the lexer cannot fully match unparseable (fail closed) instead of dropping it; with the current operator table it does not fire, and a test covers it.
