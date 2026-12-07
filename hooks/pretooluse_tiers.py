@@ -158,7 +158,10 @@ def path_tier_detail(path, pol):
 
 # ---------------------------------------------------------------- lexing
 
-OPS = re.compile(r">>|>&|&>>|&>|>\||<<<|<<|<&|<|\|\||&&|\|&|\||;;|;|&|\(|\)")
+# Every operator character must be matched by one alternative: a lexer run that no alternative
+# covers is dropped by finditer, and a lone ">" used to vanish that way (its target was then
+# judged as a plain argument, not as a file being written).
+OPS = re.compile(r">>|>&|&>>|&>|>\||>|<<<|<<|<&|<|\|\||&&|\|&|\||;;|;|&|\(|\)")
 REDIRECTS = {">", ">>", ">&", "&>", "&>>", ">|", "<", "<<", "<<<", "<&"}
 WRITE_REDIRECTS = {">", ">>", "&>", "&>>", ">|"}
 SEPARATORS = {"|", "||", "&&", "&", ";", ";;", "|&", "(", ")"}
@@ -242,8 +245,13 @@ def lex(s, windows=False):
             j = i
             while j < n and s[j] in ";&|()<>":
                 j += 1
-            for m in OPS.finditer(s[i:j]):
+            run, k = s[i:j], 0
+            while k < len(run):
+                m = OPS.match(run, k)
+                if not m:
+                    raise Unparseable(f"unknown operator {run[k:]!r}")
                 toks.append((m.group(0), True))
+                k = m.end()
             i = j
         else:
             buf.append(c)
@@ -556,23 +564,37 @@ def classify(command, pol, depth=None, windows=False):
 
 # ---------------------------------------------------------------- hook entry point
 
-def decide(payload, pol):
-    """Return (exit_code, stdout_json_or_None, stderr_text)."""
+def judge(payload, pol):
+    """Return (tier, subject, display, rule_ids) for a payload, or None for a tool the hook does not judge."""
     tool = payload.get("tool_name")
+    ti = payload.get("tool_input", {}) or {}
     if tool in WRITE_TOOLS:
-        target = str(payload.get("tool_input", {}).get("file_path", payload.get("tool_input", {}).get("notebook_path", "")))
-        tier = path_tier(target, pol)
-        command = f"{tool} {target}"
-    elif tool in SHELL_TOOLS:
-        command = str(payload.get("tool_input", {}).get("command", ""))
-        tier = classify(command, pol, windows=(tool == "PowerShell"))
-    else:
+        subject = str(ti.get("file_path", ti.get("notebook_path", "")))
+        tier, rid = path_tier_detail(subject, pol)
+        return tier, subject, f"{tool} {subject}", [rid] if rid else []
+    if tool in SHELL_TOOLS:
+        subject = str(ti.get("command", ""))
+        tier, hits = classify_detail(subject, pol, windows=(tool == "PowerShell"))
+        return tier, subject, subject, [rid for _, rid in hits]
+    return None
+
+
+def _ids(rule_ids):
+    return f" [{', '.join(rule_ids[:4])}]" if rule_ids else ""
+
+
+def decide(payload, pol, judged=None):
+    """Return (exit_code, stdout_json_or_None, stderr_text). The reason names the rule ids that decided it,
+    so the human who is asked (or who reads a block) can look the rule up in the policy file."""
+    j = judged if judged is not None else judge(payload, pol)
+    if j is None:
         return 0, None, ""
+    tier, _, command, rule_ids = j
     if tier == 3:
-        return 2, None, f"Blocked (tier 3) by policy: {command[:120]}"
+        return 2, None, f"Blocked (tier 3) by policy: {command[:120]}{_ids(rule_ids)}"
     if tier == 2:
         out = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
-                                      "permissionDecisionReason": f"Tier 2 (needs a human): {command[:120]}"}}
+                                      "permissionDecisionReason": f"Tier 2 (needs a human): {command[:120]}{_ids(rule_ids)}"}}
         return 0, json.dumps(out), ""
     return 0, None, ""
 
@@ -581,25 +603,20 @@ def main():
     try:
         payload = json.load(sys.stdin)
         pol = load_policy()
-        code, out, err = decide(payload, pol)
+        judged = judge(payload, pol)
+        code, out, err = decide(payload, pol, judged)
         log = os.environ.get("AUDIT_LOG")
-        if log and payload.get("tool_name") in SHELL_TOOLS + WRITE_TOOLS:
-            ti = payload.get("tool_input", {})
-            subject = str(ti.get("command", ti.get("file_path", ti.get("notebook_path", ""))))
-            if payload["tool_name"] in WRITE_TOOLS:
-                tier = path_tier(subject, pol)
-            else:
-                tier = classify(subject, pol, windows=(payload["tool_name"] == "PowerShell"))
-            if tier >= 1:  # tier 1 allowed, tier 2 asked, tier 3 blocked: all are recorded
-                sys.path.insert(0, os.path.join(HERE, "..", "scripts"))
-                import audit_chain
-                action = f"tier{tier} decision (policy {pol['version']})"
-                try:
-                    audit_chain.append(log, "agent", action, subject[:200])
-                except OSError:  # lock timeout or I/O error; a damaged chain (ValueError) still fails closed
-                    if tier != 1:  # tier 2 and 3 stay fail-closed
-                        raise
-                    audit_chain.buffer_pending(log, "agent", action, subject[:200])
+        if log and judged is not None and judged[0] >= 1:  # tier 1 allowed, 2 asked, 3 blocked: all recorded
+            tier, subject, _, rule_ids = judged
+            sys.path.insert(0, os.path.join(HERE, "..", "scripts"))
+            import audit_chain
+            action = f"tier{tier} decision (policy {pol['version']} sha256:{pol['sha256'][:12]}){_ids(rule_ids)}"
+            try:
+                audit_chain.append(log, "agent", action, subject[:200])
+            except OSError:  # lock timeout or I/O error; a damaged chain (ValueError) still fails closed
+                if tier != 1:  # tier 2 and 3 stay fail-closed
+                    raise
+                audit_chain.buffer_pending(log, "agent", action, subject[:200])
     except Exception as exc:  # fail closed
         sys.stderr.write(f"Blocked: policy hook error ({type(exc).__name__}); failing closed\n")
         sys.exit(2)

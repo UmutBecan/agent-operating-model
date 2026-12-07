@@ -1,6 +1,6 @@
 {
   "schema": "command-tiers/1",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Command tiers for the PreToolUse hook. Review changes like code: every rule has an id and a rationale, and every rule needs a test or a corpus case. Defense in depth, not a security boundary. See policy/README.md.",
   "default_tier": 2,
   "rules": [
@@ -257,6 +257,24 @@
       "kind": "blocked",
       "pattern": "(^|/)\\.git/",
       "rationale": "Repository internals (hooks run on the next git command)."
+    },
+    {
+      "id": "P-claude-settings",
+      "kind": "protected",
+      "pattern": "(^|/)\\.claude/settings(\\.local)?\\.json$",
+      "rationale": "Claude Code reads its permission rules and hook wiring from these files; an agent that rewrites them can switch this hook off."
+    },
+    {
+      "id": "P-hook-files",
+      "kind": "protected",
+      "pattern": "(^|/)\\.claude/hooks/|(^|/)hooks/pretooluse_tiers\\.py$",
+      "rationale": "The hook and a copied policy are the enforcement itself; replacing them disables every other rule."
+    },
+    {
+      "id": "P-mcp-config",
+      "kind": "protected",
+      "pattern": "(^|/)\\.mcp\\.json$",
+      "rationale": "Each MCP server entry is a command that runs with the user's rights the next time a session starts."
     }
   ],
   "checks": [

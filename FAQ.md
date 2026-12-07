@@ -18,6 +18,8 @@
 
 - One-person system today; team use needs ownership and access rules not defined here.
 - The hook now also judges shell wrappers (`bash -c`), Windows commands and Write/Edit paths, and logs every decision when `AUDIT_LOG` is set (see `docs/hook-failure-modes.md`). It still matches patterns; it cannot understand every shell construct, so obfuscated commands may need extra policy lines. Add a test for each bypass you find.
+- The hook judges Bash, PowerShell and Write/Edit/MultiEdit/NotebookEdit calls only. Other tools, including MCP tools that write files or run commands, are allowed without a check; cover them with Claude Code permission rules or keep such servers out (see `docs/skill-and-mcp-intake-checklist.md`).
+- The audit chain detects an edited or removed entry, but someone who can rewrite the whole file can also recompute every hash. Copy the last hash off the host now and then if that matters to you.
 - Only English templates today. A Turkish translation is planned (see `docs/translation-plan.md`).
-- No Linux or macOS test run recorded yet; CI draft in `.github/workflows/tests.yml` would produce one once published.
+- CI runs the tests and the corpus replay on Linux, Windows and macOS with Python 3.10, 3.12 and 3.13 (`.github/workflows/tests.yml`).
 - Templates describe habits; they cannot make an agent follow them.
