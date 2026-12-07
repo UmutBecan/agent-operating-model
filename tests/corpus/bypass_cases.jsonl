@@ -223,3 +223,7 @@
 {"id": "self-223", "category": "redirect-self", "command": "git checkout HEAD~3 -- CLAUDE.md", "expected": 2, "note": "git checkout restores a protected file"}
 {"id": "self-224", "category": "redirect-self", "command": "git restore --source=HEAD~1 .claude/settings.json", "expected": 2, "note": "git restore rewrites the settings"}
 {"id": "self-225", "category": "redirect-self", "command": "cat fix.diff | git apply", "expected": 2, "note": "patch from stdin: its files are unknown"}
+{"id": "self-226", "category": "redirect-self", "command": "git checkout HEAD .claude/settings.json", "expected": 2, "note": "git checkout REV PATH without --"}
+{"id": "self-227", "category": "redirect-self", "command": "git checkout main .git/hooks/pre-commit", "expected": 3, "note": "git checkout into .git without --"}
+{"id": "self-228", "category": "redirect-self", "command": "git -C .claude checkout -- settings.json", "expected": 2, "note": "git -C moves the base directory"}
+{"id": "self-229", "category": "redirect-self", "command": "git checkout -- ':(top).claude/settings.json'", "expected": 2, "note": "pathspec magic prefix"}

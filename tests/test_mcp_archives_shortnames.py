@@ -65,7 +65,9 @@ class McpTools(unittest.TestCase):
         self.assertEqual(mcp("mcp__github__get_file_contents", owner="o", repo="r", path="README.md")[0], 0)
         self.assertEqual(mcp("mcp__github__list_issues", owner="o")[0], 0)
         t, _, _, rids = mcp("mcp__github__create_pull_request", title="x")
-        self.assertEqual((t, rids), (2, ["mcp-default"]))
+        self.assertEqual((t, rids), (2, ["M-write-verb"]))
+        self.assertEqual(mcp("mcp__notes__summarize", text="x")[1:2], ("mcp__notes__summarize {\"text\": \"x\"}",))
+        self.assertEqual(mcp("mcp__notes__summarize", text="x")[3], ["mcp-default"])
         self.assertEqual(mcp("mcp__slack__send_message", text="hi")[0], 2)
 
     def test_path_inputs_are_checked_against_path_rules(self):
@@ -86,7 +88,7 @@ class McpTools(unittest.TestCase):
         self.assertEqual(p.returncode, 0)
         reason = json.loads(p.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
         self.assertIn("mcp__github__merge_pull_request", reason)
-        self.assertIn("mcp-default", reason)
+        self.assertIn("M-write-verb", reason)
 
     def test_malformed_mcp_input_fails_closed(self):
         p = subprocess.run([sys.executable, HOOK], capture_output=True, text=True,
@@ -241,6 +243,79 @@ class ShortNames(InTempDir):
         if not sdir or "~" not in sdir:
             self.skipTest("8.3 name generation is off on this volume")
         self.assertEqual(h.path_tier(os.path.join(sdir, "new_hook.py"), POL), 2)
+
+
+class ReviewFindings(InTempDir):
+    """Bypasses found by the 0.3.0 pre-release review."""
+
+    def test_git_checkout_operands_without_double_dash(self):
+        self.assertEqual(tier("git checkout HEAD .claude/settings.json"), 2)
+        self.assertEqual(tier("git checkout main .git/hooks/pre-commit"), 3)
+
+    def test_git_dash_c_and_work_tree(self):
+        self.assertEqual(tier("git -C .claude checkout -- settings.json"), 2)
+        self.assertEqual(tier("git --work-tree=.claude restore settings.json"), 2)
+
+    def test_pathspec_magic_and_pathspec_files(self):
+        self.assertEqual(tier("git checkout -- ':(top).claude/settings.json'"), 2)
+        self.assertEqual(tier("git checkout -- :/CLAUDE.md"), 2)
+        self.assertGreaterEqual(tier("git checkout --pathspec-from-file=list.txt"), 2)
+
+    def test_write_verbs_override_read_only_names(self):
+        self.assertEqual(mcp("mcp__srv__get_or_create_file", path="x")[0], 2)
+        self.assertEqual(mcp("mcp__fs__search_and_replace", path="CLAUDE.md")[0], 2)
+        self.assertEqual(mcp("mcp__web__fetch", url="https://example.com")[0], 2)
+        self.assertEqual(mcp("mcp__db__query", sql="select 1")[0], 2)
+        self.assertEqual(mcp("mcp__bq__get_dataset", id="d")[0], 0)  # "set" inside a word is not a verb
+
+    def test_secrets_under_any_key(self):
+        self.assertEqual(mcp("mcp__fs__read_file", relative_path=".env")[0], 3)
+        self.assertEqual(mcp("mcp__fs__read_file", location="/home/u/.ssh/id_ed25519")[0], 3)
+        self.assertEqual(mcp("mcp__fs__read_file", note="see the .env file")[0], 0)  # prose is not a path
+
+    def test_caps_and_nesting_do_not_fail_open(self):
+        deep = {"path": ".env"}
+        for k in "abcdefghij":
+            deep = {k: deep}
+        self.assertEqual(mcp("mcp__fs__read_file", **deep)[0], 2)  # too deep to judge: ask
+        self.assertEqual(mcp("mcp__fs__read_file", path=[[".env"]])[0], 3)
+        many = {f"k{i}": "x" for i in range(600)}
+        self.assertEqual(mcp("mcp__fs__get_info", **many)[0], 2)
+
+    def test_tar_zip_polyglot_is_read_as_tar(self):
+        self.make_tar("p.tar", [".git/hooks/pre-commit"])
+        with zipfile.ZipFile("tail.zip", "w") as z:
+            z.writestr("README.md", "x")
+        with open("p.tar", "ab") as f, open("tail.zip", "rb") as g:
+            f.write(g.read())
+        self.assertEqual(tier("tar -xf p.tar"), 3)
+
+    def test_tar_renames_ask(self):
+        self.make_tar("g.tar", ["hooks/pre-commit"])
+        self.assertIn("C-archive-contents", hits("tar -xf g.tar --transform s,^,.git/,"))
+
+    def test_git_apply_stat_with_apply_and_directory(self):
+        self.make_patch("x.diff", "CLAUDE.md")
+        self.assertEqual(tier("git apply --stat --apply x.diff"), 2)
+        self.make_patch("p.diff", "pre-commit")
+        self.assertEqual(tier("git apply --directory=.git/hooks p.diff"), 3)
+
+    def test_expand_archive_switches(self):
+        self.make_zip("h.zip", ["hooks/pre-commit"])
+        self.assertEqual(tier("Expand-Archive h.zip -Force .git", windows=True), 3)
+
+    def test_a_patch_without_known_headers_asks(self):
+        with open("c.diff", "w", encoding="utf-8") as f:
+            f.write("*** CLAUDE.md\n--- CLAUDE.md\n***************\n")
+        with open("m.mbox", "w", encoding="utf-8") as f:
+            f.write("From x\nContent-Transfer-Encoding: base64\n\nZGlmZg==\n")
+        self.assertIn("C-archive-contents", hits("git am m.mbox"))
+        self.assertGreaterEqual(tier("patch -p0 -i c.diff"), 2)
+
+    def test_grep_glob_matching_a_secret_name(self):
+        for g in ("[.]env", "*.pem", ".env*", "id_*"):
+            self.assertEqual(h.judge({"tool_name": "Grep", "tool_input": {"pattern": "x", "path": ".", "glob": g}}, POL)[0], 3, g)
+        self.assertEqual(h.judge({"tool_name": "Grep", "tool_input": {"pattern": "x", "glob": "*.py"}}, POL)[0], 0)
 
 
 if __name__ == "__main__":

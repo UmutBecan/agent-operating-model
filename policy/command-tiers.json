@@ -498,8 +498,14 @@
       {
         "id": "M-read-only",
         "tier": 0,
-        "pattern": "^mcp__.+__(get|list|search|read|fetch|view|query|describe|show|find|inspect|status|count|lookup)(_[a-z0-9_]*)?$",
-        "rationale": "MCP tools whose name says they only read. The name is the server's claim, not a guarantee; path inputs of these tools are still checked against the read rules (secrets)."
+        "pattern": "^mcp__.+__(get|list|search|read|view|describe|show|find|inspect|status|count|lookup)(_[a-z0-9_]*)?$",
+        "rationale": "MCP tools whose name says they only read. The name is the server's claim, not a guarantee: fetch and query are left out (a fetch can send data out, a query can write), M-write-verb overrides a name that also contains a write verb, and path inputs of these tools are still checked against the read rules (secrets)."
+      },
+      {
+        "id": "M-write-verb",
+        "tier": 2,
+        "pattern": "__(?:[a-z0-9]+_)*(create|delete|update|upsert|write|replace|set|send|exec|execute|run|apply|move|remove|upload|insert|drop|edit|patch|put|post|merge|push|publish|rename|copy|kill|stop|start|restart|deploy|destroy|reset|revoke|grant|share|invite|pay|transfer|charge|refund|approve|close|archive|trash)(_|$)",
+        "rationale": "A tool name that contains a write verb anywhere asks, even when it starts like a read (get_or_create_file, search_and_replace)."
       }
     ],
     "path_keys": [

@@ -10,10 +10,11 @@ Format follows Keep a Changelog; versions follow Semantic Versioning. Dates are 
 - Hook: `Read`, `Grep` and `NotebookRead` are judged against path rules marked `"read": true` (policy 1.2.0: `.env*`, private keys, `.pem`). Other reads stay free.
 - Hook: `tar -x`, `unzip`, `Expand-Archive`, `patch`, `git apply` and `git am` are judged by the paths inside the archive or patch (tar link targets and diff rename targets included). When the archive or patch cannot be read (a pipe, stdin, a missing or very large file), the new check `C-archive-contents` asks.
 - Hook: paths named to `git checkout ... -- path` and `git restore` are checked against the path rules (`git checkout HEAD~3 -- CLAUDE.md` was tier 1).
+- Hook (from the pre-release review): `git checkout REV path` without `--`, `git -C DIR` / `--work-tree`, pathspec magic (`:(top)`, `:/`) and `--pathspec-from-file` are judged; `git apply --directory=` and `--stat --apply` are followed. A tool name with a write verb anywhere (`get_or_create_file`, `search_and_replace`) asks (`M-write-verb`), and `fetch` and `query` are no longer read-only names. Secret paths are found under any input key and at any depth; an input too deep or too large to judge asks. A tar is read as tar and a zip as zip (a tar with a zip appended was read as the zip); tar listing stops after 3 s (decompression bombs); `--transform`/`-s` renames ask; Expand-Archive switches such as `-Force` take no value; a patch without headers the hook understands asks; a Grep glob that matches a secret file name (`[.]env`, `*.pem`) is blocked; glob expansion is bounded while it runs.
 - Hook: Windows 8.3 short names (`CLAUDE~1.MD`, `.CLAUD~1\settings.json`) are expanded explicitly with GetLongPathNameW. Measured: for existing paths 0.2.0 already resolved them through the symlink check (`realpath`), which the documentation said it did not; the explicit expansion no longer depends on that.
 ### Changed
 - The example settings and `docs/hook-setup.md` register the hook for `Read|Grep|mcp__.*` as well.
-- Corpus: 4 cases added (225 in total; 1 false allow before, 0 after). Tests: `tests/test_mcp_archives_shortnames.py` (172 tests in total).
+- Corpus: 8 cases added (229 in total; 5 false allows before, 0 after). Tests: `tests/test_mcp_archives_shortnames.py` (184 tests in total; the 12 review-finding tests fail on the code before the review fix).
 
 ## [0.2.0] - 2026-12-07
 ### Security

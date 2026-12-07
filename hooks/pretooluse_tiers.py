@@ -29,14 +29,17 @@ How a command is judged (defense in depth, not a security boundary):
   4. every segment is matched against the policy rules, most restrictive tier wins.
 This is an example, not a sandbox: real isolation needs OS-level controls as well.
 """
+import fnmatch
 import glob
 import hashlib
+import itertools
 import json
 import os
 import posixpath
 import re
 import sys
 import tarfile
+import time
 import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -46,6 +49,10 @@ READ_TOOLS = {"Read": ("file_path",), "Grep": ("path", "glob"), "NotebookRead": 
 MCP_PREFIX = "mcp__"
 ARCHIVE_MAX_BYTES = 200 * 1024 * 1024  # larger archives are not listed: ask
 ARCHIVE_MAX_MEMBERS = 20000
+ARCHIVE_MAX_SECONDS = 3.0  # listing a tar reads it through: a decompression bomb would stall the hook
+MCP_MAX_VALUES = 500
+MCP_MAX_DEPTH = 8
+SECRET_NAMES = (".env", ".env.local", ".env.production", "id_rsa", "id_ed25519", "key.pem")  # for glob arguments
 SCHEMA = "command-tiers/1"
 MAX_DEPTH = 4
 KEYWORDS = ("{", "}", "!", "if", "then", "else", "elif", "fi", "do", "done", "while", "until")  # shell grammar, no command
@@ -238,7 +245,7 @@ def _word_paths(word, base=None):
         out.append(alt)
         if re.search(r"[*?\[]", alt):
             try:
-                out.extend(glob.glob(_join(base, alt))[:64])
+                out.extend(itertools.islice(glob.iglob(_join(base, alt)), 64))
             except (OSError, ValueError, re.error):
                 pass
     return out
@@ -723,18 +730,23 @@ def classify_words(words, env, ctx, depth, windows, redirects=()):
                     archive = a.split("=", 1)[1]
                 elif (a == "-f" or re.fullmatch(r"-[a-zA-Z]*f", a) or (k == 0 and a == mode and "f" in mode)) and k + 1 < len(args):
                     archive = args[k + 1]
-            best = max(best, check_members(_archive_names(archive, ctx.cwd), dest))
+            if any(a.startswith(("--transform", "--xform")) or a == "-s" for a in args):  # renames on extraction
+                best = max(best, check_members(None, None))
+            else:
+                best = max(best, check_members(_archive_names(archive, ctx.cwd, "tar"), dest))
     if cmd == "unzip":
         archive = next((a for a in args if not a.startswith("-")), None)
         dest = next((args[k + 1] for k, a in enumerate(args) if a == "-d" and k + 1 < len(args)), None)
         if not any(a in ("-l", "-t", "-v", "-Z") for a in args):  # listing and testing write nothing
-            best = max(best, check_members(_archive_names(archive, ctx.cwd), dest))
+            best = max(best, check_members(_archive_names(archive, ctx.cwd, "zip"), dest))
     if cmd == "expand-archive":
         named, positional, k = {}, [], 0
         while k < len(args):
             low = args[k].lower()
             if low.startswith("-") and ":" in low:
                 named[low.split(":", 1)[0]] = args[k].split(":", 1)[1]
+            elif low in ("-force", "-whatif", "-confirm", "-passthru", "-verbose", "-debug"):  # switches take no value
+                pass
             elif low.startswith("-") and k + 1 < len(args):
                 named[low] = args[k + 1]
                 k += 1
@@ -744,7 +756,7 @@ def classify_words(words, env, ctx, depth, windows, redirects=()):
         archive = next((v for key, v in named.items() if key in ("-path", "-literalpath")), positional[0] if positional else None)
         dest = next((v for key, v in named.items() if "-destinationpath".startswith(key) and len(key) > 2),
                     positional[1] if len(positional) > 1 else None)
-        best = max(best, check_members(_archive_names(archive, ctx.cwd), dest))
+        best = max(best, check_members(_archive_names(archive, ctx.cwd, "zip"), dest))
     if cmd == "patch":
         source = next((args[k + 1] for k, a in enumerate(args) if a in ("-i", "--input") and k + 1 < len(args)), None)
         source = source or next((a.split("=", 1)[1] for a in args if a.startswith("--input=")), None)
@@ -754,19 +766,36 @@ def classify_words(words, env, ctx, depth, windows, redirects=()):
             best = max(best, check_path(named[0]))
         best = max(best, check_members(_patch_names(source, ctx.cwd), None))
     if cmd == "git":
-        sub, rest = _git_sub(args, st["git"])
+        sub, rest, gbase = _git_sub(args, st["git"])
+        if gbase is not None:  # git -C DIR / --work-tree=DIR: paths are relative to DIR
+            gbase = normalize_path(_join(ctx.cwd, gbase))
+
+        def check_git_path(p):
+            p = re.sub(r"^:(\([^)]*\)|[/!^])*", "", p)  # pathspec magic such as :(top) or :/
+            t, rid = path_tier_detail(p, pol, gbase if gbase is not None else ctx.cwd)
+            return ctx.bump(t, rid) if t else 0
+
         if sub in ("apply", "am"):
             files = [a for a in rest if not a.startswith("-")] or [t for op, t in redirects if op == "<"]
+            directory = next((a.split("=", 1)[1] for a in rest if a.startswith("--directory=")), None)
+            listing_only = any(a in ("--stat", "--numstat", "--summary", "--check") for a in rest) and "--apply" not in rest
             if not files:
                 best = max(best, check_members(None, None))
             for f in files:
-                if not any(a in ("--stat", "--numstat", "--summary", "--check") for a in rest) or sub == "am":
-                    best = max(best, check_members(_patch_names(f, ctx.cwd), None))
-        elif sub in ("checkout", "restore"):
-            paths = rest[rest.index("--") + 1:] if "--" in rest else (
-                [a for a in rest if not a.startswith("-")] if sub == "restore" else [])
+                if sub == "am" or not listing_only:
+                    names = _patch_names(f, ctx.cwd)
+                    if names is not None and gbase is not None:
+                        names = [_join(gbase, n) for n in names]
+                    best = max(best, check_members(names, directory))
+        elif sub in ("checkout", "restore", "reset", "rm", "mv"):
+            if any(a.startswith("--pathspec-from-file") for a in rest):
+                best = max(best, ctx.bump(pol["default_tier"], "default-unknown"))
+            if "--" in rest:
+                paths = rest[rest.index("--") + 1:]
+            else:  # `git checkout REV path`, `git checkout path`: every operand may be a path
+                paths = [a for a in rest if not a.startswith("-")]
             for p in paths:
-                best = max(best, check_path(p))
+                best = max(best, check_git_path(p))
     if cmd in COPY_LIKE:  # `cp settings.json .claude/` writes .claude/settings.json
         positional, dest, k = [], None, 0
         while k < len(args):
@@ -858,31 +887,39 @@ def rule_hits_tier3(text, ctx):
 
 
 def _git_sub(args, gl):
-    j = 0
+    """(subcommand, its arguments, directory from -C or --work-tree or None)."""
+    j, base = 0, None
     while j < len(args) and args[j].startswith("-"):
-        j += 2 if args[j] in gl["value_global_opts"] else 1
-    return (args[j], args[j + 1:]) if j < len(args) else (None, [])
+        a = args[j]
+        if a in ("-C", "--work-tree") and j + 1 < len(args):
+            base = _join(base, args[j + 1])
+        elif a.startswith("--work-tree="):
+            base = a.split("=", 1)[1]
+        j += 2 if a in gl["value_global_opts"] or a in ("-C", "--work-tree") else 1
+    return (args[j], args[j + 1:], base) if j < len(args) else (None, [], base)
 
 
-def _archive_names(archive, base):
-    """Member names of a tar or zip archive, or None when it cannot be read (missing, stdin, too large)."""
+def _archive_names(archive, base, kind):
+    """Member names of an archive read the way the command reads it (kind "tar" or "zip"), or None when it
+    cannot be read: missing, stdin, too large, too many members, or too slow to list."""
     if not archive or archive == "-" or "$" in archive:
         return None
     path = _join(base, archive)
     try:
         if os.path.getsize(path) > ARCHIVE_MAX_BYTES:
             return None
-        if zipfile.is_zipfile(path):
-            with zipfile.ZipFile(path) as z:
+        if kind == "zip":
+            with zipfile.ZipFile(path) as z:  # the central directory: no decompression
                 names = z.namelist()
         else:
+            deadline = time.monotonic() + ARCHIVE_MAX_SECONDS
             with tarfile.open(path, "r:*") as t:
                 names = []
                 for m in t:
                     names.append(m.name)
                     if m.issym() or m.islnk():
                         names.append(posixpath.join(posixpath.dirname(m.name), m.linkname))
-                    if len(names) > ARCHIVE_MAX_MEMBERS:
+                    if len(names) > ARCHIVE_MAX_MEMBERS or time.monotonic() > deadline:
                         return None
         return names if len(names) <= ARCHIVE_MAX_MEMBERS else None
     except (OSError, tarfile.TarError, zipfile.BadZipFile, ValueError, EOFError):
@@ -909,7 +946,7 @@ def _patch_names(source, base):
                         names.append(n)
                         if "/" in n:
                             names.append(n.split("/", 1)[1])
-        return names
+        return names or None  # no headers it understands (context diff, encoded mail): unknown, not empty
     except (OSError, ValueError):
         return None
 
@@ -924,8 +961,11 @@ def judge_mcp(tool, ti, pol):
         if hit:
             tier, rids = t, [hit]
             break
-    for value in _path_values(ti, sec["path_keys"]):
-        if tier == 0:
+    named, loose, complete = _input_strings(ti, sec["path_keys"])
+    if not complete and tier < 2:  # too deep or too many values to judge: ask
+        tier, rids = 2, ["mcp-input-too-large"]
+    for value, is_named in [(v, True) for v in named] + [(v, False) for v in loose]:
+        if tier == 0 or not is_named:  # read-only tool, or a value under an unknown key: secrets only
             t, rid = _read_tier(value, pol)
         else:
             t, rid = path_tier_detail(value, pol)
@@ -936,25 +976,32 @@ def judge_mcp(tool, ti, pol):
     return tier, rids
 
 
-def _path_values(obj, keys, depth=0, out=None):
-    out = [] if out is None else out
-    if depth > 6 or len(out) > 500:
-        return out
-    if isinstance(obj, dict):
-        for k, v in obj.items():
-            named = str(k).lower() in keys
-            if isinstance(v, str) and named:
-                out.append(re.sub(r"^file://(localhost)?", "", v))
-            elif isinstance(v, list) and named:
-                out.extend(re.sub(r"^file://(localhost)?", "", x) for x in v if isinstance(x, str))
-                _path_values([x for x in v if isinstance(x, (dict, list))], keys, depth + 1, out)
-            elif isinstance(v, (dict, list)):
-                _path_values(v, keys, depth + 1, out)
-    elif isinstance(obj, list):
-        for v in obj:
-            if isinstance(v, (dict, list)):
-                _path_values(v, keys, depth + 1, out)
-    return out
+def _input_strings(obj, keys):
+    """(strings under a path key at any depth, other path-like strings, complete). Path-like: one line,
+    no spaces, under 1024 characters. complete is False when MCP_MAX_DEPTH or MCP_MAX_VALUES was reached."""
+    named, loose, state = [], [], {"complete": True}
+
+    def clean(s):
+        return re.sub(r"^file://(localhost)?", "", s)
+
+    def walk(o, depth, under_key):
+        if depth > MCP_MAX_DEPTH or len(named) + len(loose) > MCP_MAX_VALUES:
+            state["complete"] = False
+            return
+        if isinstance(o, dict):
+            for k, v in o.items():
+                walk(v, depth + 1, under_key or str(k).lower() in keys)
+        elif isinstance(o, list):
+            for v in o:
+                walk(v, depth + 1, under_key)
+        elif isinstance(o, str):
+            if under_key:
+                named.append(clean(o))
+            elif o and len(o) < 1024 and not re.search(r"\s", o):
+                loose.append(clean(o))
+
+    walk(obj, 0, False)
+    return named, loose, state["complete"]
 
 
 def _read_tier(path, pol, base=None):
@@ -1033,6 +1080,12 @@ def judge(payload, pol):
             v = ti.get(key)
             if isinstance(v, str) and v:
                 t, rid = _read_tier(v, pol, session_dir(payload))
+                if key == "glob" and not t:  # ripgrep glob semantics: [.]env and *.pem match secret files
+                    for name in SECRET_NAMES:
+                        if fnmatch.fnmatchcase(name, v.rsplit("/", 1)[-1]):
+                            t, rid = _read_tier(name, pol)
+                            if t:
+                                break
                 shown = shown or v
                 if t > worst:
                     worst, rid_hit, shown = t, rid, v
