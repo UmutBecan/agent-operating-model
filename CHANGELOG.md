@@ -3,7 +3,14 @@
 Format follows Keep a Changelog; versions follow Semantic Versioning. Dates are Europe/Istanbul.
 
 ## [Unreleased]
+
+## [0.3.1] - 2026-12-08
+### Security
+- Hook: `Grep` over a directory (or with no path, the working directory) asks when a file it would search matches a secret-read rule (`.env*`, private keys, `.pem`). ripgrep prints matching lines of every file below the path, so `Grep KEY .` read `.env` while the path itself was not a secret. The walk honours the Grep `glob` (`*.py`, `!.env`, `src/**`) and `type` (`py` cannot select `.env`), skips `.git` and `node_modules`, and stops after 20 000 entries or 1 s; a directory too large to check asks (`grep-scope-too-large`).
+### Fixed
+- Hook: a broad Grep glob (`*`, `src/**`) was blocked because its last part matched a secret file name; only a glob aimed at secrets (`[.]env`, `*.pem`, `.*`) is blocked now, and the directory scan judges the rest.
 ### Tests
+- `tests/test_grep_scope.py` (14 tests; 11 fail on 0.3.0).
 - `tests/test_limits.py` (13 tests): the tar listing time cap (a simulated slow archive stops after a few members and asks), the member and size caps for archives and patches, the glob bound (stops the walk at 64 matches; a lazy generator is not drained), and the MCP input caps (too many or too deeply nested values ask, even for a read-only tool). With the time cap and the glob bound removed, 3 of these tests fail. 197 tests in total.
 
 ## [0.3.0] - 2026-12-08

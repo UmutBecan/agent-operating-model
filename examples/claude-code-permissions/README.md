@@ -81,7 +81,7 @@ How to read these numbers:
 - 2026-12-08: an independent pre-release review found more ways around the path rules. 11 cases were added: the hook before that fix had **6 false allows** (`cp /tmp/settings.json .claude/`, `cp evil.yml .github/workflows`, `cp -r /tmp/p/. .git`, `cp -t.git/hooks evil`, `F=CLAUDE.md; echo x > $F`, `cp x .{git,y}/hooks/pre-commit`) and asked instead of blocking for `cd .git && cp /tmp/x hooks/pre-commit`. After the fix: 221 cases, 0 false allows, 0 under-blocks.
 - 2026-12-08 (0.3.0): 4 cases for archives from a pipe, `git checkout -- file`, `git restore` and `git apply` from stdin; the 0.2.0 hook allowed `git checkout HEAD~3 -- CLAUDE.md` (1 false allow). A pre-release review then found 4 more (`git checkout REV path` without `--`, `git -C`, pathspec magic). After: 229 cases, 0 false allows, 0 under-blocks. MCP tools and archive contents are covered by unit tests, since the corpus holds shell commands only.
 - It is not a security boundary. Unresolvable names are asked about, not understood, and an allowed program can still do anything internally. The Claude Code documentation says a deny rule does not match the same program invoked by path or inside `sh -c` ([permissions](https://code.claude.com/docs/en/permissions)); the hook narrows that gap but cannot close it. Keep OS-level isolation and the `deny` rules in `settings.json`.
-- Tests: `python -m unittest discover -s tests` ran 197 tests, OK (2026-12-08; 86 on 2026-11-17, 34 before that). The corpus replay also runs in CI (`--strict`).
+- Tests: `python -m unittest discover -s tests` ran 211 tests, OK (2026-12-08; 86 on 2026-11-17, 34 before that). The corpus replay also runs in CI (`--strict`).
 
 ## What this does not do
 

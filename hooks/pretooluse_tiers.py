@@ -53,6 +53,10 @@ ARCHIVE_MAX_SECONDS = 3.0  # listing a tar reads it through: a decompression bom
 MCP_MAX_VALUES = 500
 MCP_MAX_DEPTH = 8
 SECRET_NAMES = (".env", ".env.local", ".env.production", "id_rsa", "id_ed25519", "key.pem")  # for glob arguments
+BENIGN_NAMES = ("app.py", "README.md", "index.ts", "main.go", "data.json")  # a glob matching one of these is not aimed at secrets
+GREP_SCAN_MAX_ENTRIES = 20000  # files and directories walked under a Grep path before the scope counts as unknown
+GREP_SCAN_MAX_SECONDS = 1.0
+GREP_SCAN_SKIP_DIRS = {".git", "node_modules"}  # ripgrep does not search .git; node_modules is skipped for speed
 SCHEMA = "command-tiers/1"
 MAX_DEPTH = 4
 KEYWORDS = ("{", "}", "!", "if", "then", "else", "elif", "fi", "do", "done", "while", "until")  # shell grammar, no command
@@ -1017,6 +1021,63 @@ def _read_tier(path, pol, base=None):
     return 0, None
 
 
+def _grep_globs_match(rel, globs):
+    """Whether ripgrep's --glob filter keeps a file: a glob without "/" matches the file name, one with "/"
+    the path below the search root. A leading "!" excludes."""
+    if not globs:
+        return True
+    name = rel.rsplit("/", 1)[-1]
+    inc = [g for g in globs if not g.startswith("!")]
+    exc = [g[1:] for g in globs if g.startswith("!")]
+
+    def hit(g):
+        g = g.lstrip("/")
+        return fnmatch.fnmatchcase(rel if "/" in g else name, g.replace("**/", "*").replace("/**", "/*"))
+
+    if any(hit(g) for g in exc):
+        return False
+    return not inc or any(hit(g) for g in inc)
+
+
+def _grep_type_may_include(name, ftype):
+    """ripgrep --type keeps files by extension. A secret file is treated as searched unless the type name
+    cannot belong to it: "py" never selects .env or id_rsa, "env" or "pem" might."""
+    if not ftype:
+        return True
+    return str(ftype).lower() in name.lower()
+
+
+def _grep_dir_tier(root, glob_arg, ftype, pol, base=None):
+    """Tier for Grep over a directory: 2 when a file it would search matches a secret-read rule (ripgrep
+    prints matching lines of every file below the path), 2 when the directory is too large or slow to
+    walk, else 0. Returns (tier, rule_id, file)."""
+    if not pol.get("read_paths"):
+        return 0, None, None
+    top = _join(base, root)
+    if not os.path.isdir(top):
+        return 0, None, None
+    globs = []
+    for g in _brace_expand(glob_arg) if isinstance(glob_arg, str) and glob_arg else []:
+        globs.append(g)
+    deadline = time.monotonic() + GREP_SCAN_MAX_SECONDS
+    seen = 0
+    for cur, dirs, files in os.walk(top):
+        dirs[:] = [d for d in dirs if d not in GREP_SCAN_SKIP_DIRS and not os.path.islink(os.path.join(cur, d))]
+        seen += len(dirs) + len(files)
+        if seen > GREP_SCAN_MAX_ENTRIES or time.monotonic() > deadline:
+            return 2, "grep-scope-too-large", root
+        rel_dir = os.path.relpath(cur, top).replace("\\", "/")
+        for f in files:
+            rel = f if rel_dir == "." else f"{rel_dir}/{f}"
+            if not _grep_globs_match(rel, globs) or not _grep_type_may_include(f, ftype):
+                continue
+            shown = str(root).replace("\\", "/").rstrip("/") + "/" + rel
+            t, rid = _read_tier(shown, pol, base)
+            if t:
+                return 2, rid, shown
+    return 0, None, None
+
+
 def classify_detail(command, pol, windows=False, cwd=None):
     """Return (tier, [(tier, rule_or_check_id), ...]) for a command line run in directory `cwd`
     (relative to the project root; None = the root)."""
@@ -1080,7 +1141,10 @@ def judge(payload, pol):
             v = ti.get(key)
             if isinstance(v, str) and v:
                 t, rid = _read_tier(v, pol, session_dir(payload))
-                if key == "glob" and not t:  # ripgrep glob semantics: [.]env and *.pem match secret files
+                # A glob aimed at secret files ([.]env, *.pem) is a secret read: block. A broad glob ("*",
+                # "src/**") also matches ordinary files; the directory scan below judges what it keeps.
+                aimed = not any(fnmatch.fnmatchcase(n, v.rsplit("/", 1)[-1]) for n in BENIGN_NAMES)
+                if key == "glob" and not t and aimed:
                     for name in SECRET_NAMES:
                         if fnmatch.fnmatchcase(name, v.rsplit("/", 1)[-1]):
                             t, rid = _read_tier(name, pol)
@@ -1089,6 +1153,13 @@ def judge(payload, pol):
                 shown = shown or v
                 if t > worst:
                     worst, rid_hit, shown = t, rid, v
+        if tool == "Grep" and worst < 2:
+            root = ti.get("path")
+            root = root if isinstance(root, str) and root else "."
+            t, rid, secret = _grep_dir_tier(root, ti.get("glob"), ti.get("type"), pol, session_dir(payload))
+            if t > worst:
+                note = f" (searches {secret})" if rid != "grep-scope-too-large" else " (directory too large to check for secret files)"
+                return t, root, f"{tool} {root}{note}", [rid]
         return worst, shown, f"{tool} {shown}", [rid_hit] if rid_hit else []
     if isinstance(tool, str) and tool.startswith(MCP_PREFIX):
         if not isinstance(ti, dict):
