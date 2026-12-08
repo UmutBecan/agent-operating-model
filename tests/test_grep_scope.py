@@ -25,7 +25,7 @@ def touch(path):
     open(path, "w").close()
 
 
-class GrepScope(unittest.TestCase):
+class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.old = os.getcwd()
@@ -40,6 +40,8 @@ class GrepScope(unittest.TestCase):
         os.chdir(self.old)
         self.tmp.cleanup()
 
+
+class GrepScope(Base):
     def test_a_clean_directory_stays_free(self):
         self.assertEqual(grep(path="src")[0], 0)
         self.assertEqual(grep()[0], 0)
@@ -90,8 +92,74 @@ class GrepScope(unittest.TestCase):
 
     def test_skipped_directories(self):
         touch(".git/.env")
-        touch("node_modules/pkg/.env")
+        self.assertEqual(grep()[0], 0)  # Grep never searches version-control folders
+        touch("node_modules/pkg/.env")  # but it does search node_modules unless it is gitignored
+        self.assertEqual(grep()[0], 2)
+
+
+class ReviewFindings(Base):
+    """One test per finding of the 0.3.1 pre-release review; each was a false allow or a crash before."""
+
+    def test_1_types_that_can_select_secrets(self):
+        touch("a/.env")
+        for ftype in ("sh", "all", "unknowntype"):
+            self.assertEqual(grep(type=ftype)[0], 2, ftype)
+        self.assertEqual(grep(type="sh", glob="!*.py")[0], 2)
+        self.assertEqual(grep(type=["py"])[0], 2)  # not a string: no filter assumed
+        self.assertEqual(grep(type="py")[0], 0)
+
+    def test_2_hook_process_inside_the_session_cwd(self):
+        touch("svc/.env")
+        os.chdir("svc")  # Claude Code runs the hook in the session cwd
+        self.assertEqual(grep(cwd=os.path.join(self.tmp.name, "svc"))[0], 2)
+
+    def test_3_per_file_caps_and_glob_characters_in_names(self):
+        os.makedirs("pages")
+        for i in range(3000):
+            open(os.path.join("pages", f"[id{i}].tsx"), "w").close()
+        start = __import__("time").monotonic()
+        self.assertEqual(grep(path="pages")[0], 0)
+        self.assertLess(__import__("time").monotonic() - start, 2.0)
+        with mock.patch.object(h, "GREP_SCAN_MAX_ENTRIES", 100):
+            self.assertEqual(grep(path="pages")[3], ["grep-scope-too-large"])  # one directory, checked per file
+
+    def test_4_claude_code_splits_globs_on_space_and_comma(self):
+        touch(".env")
+        self.assertGreaterEqual(grep(glob="*.py .env")[0], 2)
+        self.assertGreaterEqual(grep(glob="*.py,.env")[0], 2)
+        self.assertEqual(grep(glob="*.py,*.md")[0], 0)
+
+    def test_5_brace_alternative_with_bang_is_not_an_exclusion(self):
+        touch("a/.env")
+        self.assertGreaterEqual(grep(glob="{!.env,*}")[0], 2)
+
+    def test_6_caret_negated_class(self):
+        touch("a/.env")
+        self.assertGreaterEqual(grep(glob=".[^x]nv")[0], 2)
+
+    def test_7_exclusion_with_slash_does_not_cross_directories(self):
+        touch("x/y/.env.staging")
+        self.assertEqual(grep(glob="!*/.e[n]v.s*")[0], 2)  # "*" does not cross "/": x/y/... is still searched
+        self.assertEqual(grep(glob="!x/**")[0], 0)
+
+    def test_9_home_paths_are_expanded(self):
+        home = os.path.join(self.tmp.name, "home")
+        touch(os.path.join(home, ".ssh", "id_ed25519"))
+        with mock.patch.dict(os.environ, {"HOME": home, "USERPROFILE": home}):
+            self.assertEqual(grep(path="~/.ssh")[0], 2)
+
+    def test_11_env_templates_do_not_ask(self):
+        for name in (".env.example", ".env.sample", ".env.template", ".env.dist"):
+            touch(name)
         self.assertEqual(grep()[0], 0)
+        touch(".env.staging")
+        self.assertEqual(grep()[0], 2)
+
+    def test_12_an_exclusion_aimed_at_secrets_is_not_blocked(self):
+        touch("certs/a.pem")
+        self.assertEqual(grep(glob="!certs/*.pem")[0], 0)
+        self.assertEqual(grep(glob="!*.pem")[0], 0)
+        self.assertEqual(grep(glob="*.pem")[0], 3)
 
     def test_a_secret_path_itself_is_still_blocked(self):
         touch(".env")
