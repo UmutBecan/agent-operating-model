@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you use this operating model, please cite it as below."
 title: "agent-operating-model"
-version: 0.3.0
+version: 0.3.1
 date-released: 2026-12-08
 authors:
   - family-names: Becan
