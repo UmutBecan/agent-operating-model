@@ -8,6 +8,8 @@ You do not need a framework. You need a few files the agents read every session 
 
 **[Block a risky Bash command in Claude Code](examples/claude-code-permissions/README.md)**: a copyable demo of allow, ask and block, with real hook output; the rules come from the [failure log](docs/failure-log.md).
 
+**In plain words.** AI coding assistants can run commands on your computer. This repository is a set of files and small checks that say what the assistant may do on its own, what needs your approval and what is never allowed, and that keep a dated list of open decisions so none is forgotten. You copy the files into your project; nothing is installed.
+
 ## 60 seconds
 
 ```bash
