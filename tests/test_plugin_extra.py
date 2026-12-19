@@ -29,7 +29,11 @@ def real_tools_dir(names):
     for n in names:
         src = shutil.which(n)
         if src:
-            shutil.copy2(src, os.path.join(d, n))
+            # A wrapper, not a copy: copying a system binary fails on macOS (file flags) and breaks dyld paths.
+            path = os.path.join(d, n)
+            with open(path, "w", newline="\n") as f:
+                f.write('#!/bin/sh\nexec "%s" "$@"\n' % src.replace("\\", "/"))
+            os.chmod(path, os.stat(path).st_mode | stat.S_IEXEC)
     return d
 
 
