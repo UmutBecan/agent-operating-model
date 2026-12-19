@@ -3,6 +3,14 @@
 Format follows Keep a Changelog; versions follow Semantic Versioning. Dates are Europe/Istanbul.
 
 ## [Unreleased]
+### Added
+- `templates/auto-mode.md`: how to write Claude Code auto mode rules (`environment`, `soft_deny`, `hard_deny`) with named targets and an explicit "unless the user approved this specific action in this conversation" clause, plus a template. Notes that `autoMode` is read only from user settings.
+- `examples/claude-code-permissions/settings.strict.json`: a deny list from the author's daily setup. Editing `.claude/settings*.json` and `.claude/hooks/**` is denied outright (the hook policy only asks), as are git commands that lose work (`clean`, `restore`, `checkout --`, `stash drop|clear`, `branch -D`, `push --force`), `gh pr merge` and `npm publish`.
+- `tests/test_strict_settings.py`: the strict example loads, keeps the hook registered and denies the self-protection paths.
+### Changed
+- `docs/prior-art.md`: four more projects (Microsoft Agent Governance Toolkit, destructive_command_guard, Trail of Bits claude-code-config, karanb192/claude-code-hooks); the outdated line "it does not ship an enforcer" is replaced.
+- `templates/definition-of-done.md`: checks run under resource limits, ideally from a `Stop` hook.
+- `docs/failure-log.md`: uncapped test runs on a shared host, and the rule they created.
 
 ## [0.3.1] - 2026-12-08
 ### Security
