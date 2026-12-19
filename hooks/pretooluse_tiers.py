@@ -366,7 +366,8 @@ class Unparseable(ValueError):
 
 def lex(s, windows=False):
     """Split shell text into (text, is_operator) tokens. Quotes and escapes are resolved; unquoted
-    newlines become `;`; an unbalanced quote raises Unparseable. windows=True: backslash is literal."""
+    newlines become `;`; an unquoted `#` at the start of a word starts a comment (dropped to the end of the line);
+    an unbalanced quote raises Unparseable. windows=True: backslash is literal."""
     toks, buf, have, i, n = [], [], False, 0, len(s)
 
     def flush():
@@ -433,6 +434,12 @@ def lex(s, windows=False):
                     buf.append(d)
                     i += 1
             have = True
+        elif c == "#" and not have and not buf:
+            # An unquoted # at the start of a word begins a comment that the shell ignores up to the end of the
+            # line. Leaving it in made `cp x .claude/  # note` look like it wrote to "note", so a protected
+            # destination went unseen. The text rules still read the comment, so a dangerous string in it still hits.
+            j = s.find("\n", i)
+            i = n if j < 0 else j
         elif c in ";&|()<>":
             flush()
             j = i

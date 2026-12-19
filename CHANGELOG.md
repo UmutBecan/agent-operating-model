@@ -4,6 +4,18 @@ Format follows Keep a Changelog; versions follow Semantic Versioning. Dates are 
 
 ## [Unreleased]
 
+### Added
+- `tools/stats_ci.py`: Wilson interval, exact one-sided upper bound, rule of three and exact McNemar test (standard library). `tools/replay_corpus.py` and `tools/compare_baseline.py` now print every headline rate with its interval; `--json` and `--markdown` flags; `docs/corpus-report.md` is generated and a test fails when it is stale. "Zero false allows" is now written as 0 of 279 with an upper bound of about 1.1%, and as a statement about this corpus only.
+- `tools/corpus_ratchet.py`: in a pull request the corpus may add and tighten cases but not delete, rewrite or loosen them (fails closed when the base cannot be read). `tools/policy_diff.py`: a static check (rule, path rule or check removed, tier lowered) and a dynamic check (every corpus command classified under the base and the head policy; a lower tier fails). Both run in CI on pull requests.
+- `tools/metamorphic.py`: rewrites each corpus case without changing what the shell does (blanks, a trailing comment, benign prefixes and suffixes, `command`/`time`/`nice`, joins of neighbouring cases) and checks that the tier does not move the wrong way; `tests/corpus/metamorphic_known.json` lists accepted violations and a stale entry fails. Runs on every CI leg.
+- `docs/analysis-methods.md`: the methods researched (64 collected, 53 kept after source checks), what this release implements and the ranked backlog. 6 corpus cases (`cmt-*`).
+
+### Security
+- A trailing shell comment no longer hides an argument: an unquoted `#` at the start of a word now ends the line for the lexer. Before, `cp /tmp/settings.json .claude/  # note` ran at tier 1 (logged) instead of asking, because "note" was read as the destination; `git checkout main # note` asked needlessly. Found by the new metamorphic check. The text rules still read the comment, so a dangerous string inside one still hits.
+
+### Fixed
+- `wilson()` returns exact bounds at 0 and n (a rounding error had put a lower bound of 3e-17 above an estimate of 0).
+
 ### Planned
 - Other agents. The hook reads only Claude Code's `PreToolUse` input. DeepSeek, Qwen, Gemma and Ollama models run no hooks of their own; support means an adapter for the agent shell or runner that calls them (a thin script that turns that shell's "before tool call" event into this hook's input). Requested 2026-12-20; not started, no design yet.
 

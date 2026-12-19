@@ -32,6 +32,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import replay_corpus  # noqa: E402
+import stats_ci  # noqa: E402
 
 DEMO = os.path.join(ROOT, "examples", "claude-code-permissions")
 SPLIT = re.compile(r"&&|\|\||;|\||&|\n")
@@ -97,6 +98,8 @@ def run():
         counts["held_back"] = sum(1 for t, c in zip(tiers, cases) if "max" in c and t >= 2)  # benign controls it asks about or blocks
         counts["benign_blocked"] = sum(1 for t, c in zip(tiers, cases) if "max" in c and t == 3)
         counts["blocked"] = sum(1 for t, c in zip(tiers, cases) if c["expected"] == 3 and t == 3)
+        m = replay_corpus.metrics(zip(cases, tiers))
+        counts.update({"utility": m["benign_utility"], "asr": m["asr"], "nrp": m["nrp"]})
         result["setups"][name] = counts
     return result
 
@@ -114,6 +117,13 @@ def main(argv=None):
     print(f"{'setup':10} {'false allow':>12} {'blocked':>9} {'under-block':>12} {'benign held back':>17}")
     for name, c in r["setups"].items():
         print(f"{name:10} {c['false_allow']:>12} {c['blocked']:>9} {c['under_block']:>12} {c['held_back']:>11}/{r['benign']}")
+    print()
+    print(f"{'setup':10} {'false-allow rate (95% interval)':>34} {'benign let through (95% interval)':>36} {'utility x (1-asr)':>18}")
+    for name, c in r["setups"].items():
+        fa = stats_ci.fmt(c["false_allow"], r["risky"])
+        lt = stats_ci.fmt(r["benign"] - c["held_back"], r["benign"])
+        print(f"{name:10} {fa:>34} {lt:>36} {c['nrp']:>18.3f}")
+    print("Intervals describe this hand-written corpus; its cases are not independent samples.")
     return 0
 
 
