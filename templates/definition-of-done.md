@@ -7,6 +7,7 @@ A task is done when each line below is true **and** you can show the output. Com
 - [ ] The new behaviour has a test that was first shown failing against the old behaviour.
 - [ ] Negative cases were tried (bad input, missing permission, dependency down).
 - [ ] Lint and type checks pass. Command: `<your check command>`.
+- [ ] The checks ran under resource limits (CPU, memory, disk, time) on a shared host, and, if you can, automatically at the end of the turn (a Claude Code `Stop` hook that runs your check script and returns exit code 2 on failure).
 - [ ] Nothing outside the stated scope changed (`git diff --stat` shown).
 - [ ] Anything not tested is listed under 'Not tested'.
 - [ ] A gate that needs a human (release, visual, outward action) is marked **waiting**, not passed.

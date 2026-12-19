@@ -10,6 +10,10 @@ Other projects solve parts of this problem. Their ideas shaped some templates he
 | Chock (governance-as-code for coding agents) | Rules compiled into git hooks, CI gates and native pre-execution hooks | `hooks/` shows the same idea in one small file | Not copied |
 | handrail (declarative guardrails, MIT) | Rule files in tiers across agent harnesses | The tier-file idea in `hooks/policy.json` | Different language; idea only |
 | TaG (spending, credentials, deployment guardrails) | Cross-project isolation | none | Business Source License: source-available, not reused |
+| Microsoft Agent Governance Toolkit (MIT) | Runtime policy engine (YAML, OPA Rego, Cedar), agent identity, sandboxing, pre-commit checks for plugin manifests | none so far; the policy-as-code direction confirms `policy/command-tiers.json` | Built for organisations; much larger scope |
+| destructive_command_guard (Rust) | A fast PreToolUse hook that blocks destructive shell, git and filesystem commands | none | Licence not stated as a standard SPDX id: not reused |
+| Trail of Bits claude-code-config | Opinionated defaults for sandboxing, permissions, hooks, skills and MCP servers, installed by one in-session command | `settings.strict.json` and `templates/auto-mode.md` follow the same "defaults you copy" idea | GitHub shows no licence: not reused |
+| karanb192/claude-code-hooks (MIT) | Hooks shipped as an installable plugin marketplace, mapped to the OWASP LLM Top 10 | none so far | Shows the distribution this repository lacks |
 | General human-in-the-loop guidance | Why approval gates and separation of duties matter | `templates/approval-gates.md` turns the theory into a checklist | Mostly articles, not repositories |
 
 ## What is different here
@@ -20,5 +24,9 @@ Other projects solve parts of this problem. Their ideas shaped some templates he
 
 ## What others do better
 
-- Real enforcement (hooks, sandboxes, CI actions) is stronger in the projects above. This repository describes the policy and gives a log tool; it does not ship an enforcer.
+- Enforcement: this repository ships one layer, a fail-closed PreToolUse hook with a versioned policy and a 229-case bypass corpus. It is still one layer and not a sandbox; Trail of Bits and the Microsoft toolkit cover sandboxing, this repository does not.
+- Installation: others install as a plugin or with one command; here you copy files.
+- Agent coverage: the hook targets Claude Code; some projects above cover several agents.
 - Larger role libraries and multi-agent orchestration are outside this repository's scope.
+
+Checked 2026-12-20 against each project's GitHub page; stars and activity change, so they are not listed here.

@@ -54,6 +54,16 @@ Not run live: the interactive approval prompt for `git push` (needs a person at 
 
 Copy `.claude/settings.json` into your project and the `hooks/` folder next to it, then change the hook command path. On Linux/macOS `python3` works; on Windows use `python` (the hook command in this demo uses `python3`, which exists on the test machine only as a Microsoft Store alias). The `$CLAUDE_PROJECT_DIR/../../hooks/...` path works here only because this demo lives two folders below the repo root. Edit tiers in `policy/command-tiers.json` and add a corpus case and a test for every rule you add (see [docs/hook-setup.md](../../docs/hook-setup.md)).
 
+## Stricter variant
+
+[`settings.strict.json`](settings.strict.json) is the deny list from the author's own daily setup, generalised. It adds:
+
+- **Self-protection as a hard block.** `Edit` of `.claude/settings.json`, `.claude/settings.local.json` and `.claude/hooks/**` is denied, not asked. The hook's policy only asks on these paths; with the deny rule the agent cannot change the rules that bind it, even after a yes. The cost: you edit those files yourself.
+- **Git commands that lose uncommitted work or history**: `git clean`, `git restore`, `git checkout -- ...`, `git stash drop|clear`, `git branch -D`, `git push --force`.
+- **Actions that belong to a human**: `gh pr merge` (and `gh api` calls with `merge` in them), `npm publish`.
+
+Deny patterns match what Claude usually writes, not every form a shell accepts; the hook stays registered for the rest. To use it, rename it to `.claude/settings.json` in your project. Auto mode rules cannot live here: Claude Code reads `autoMode` only from user settings (see [templates/auto-mode.md](../../templates/auto-mode.md)).
+
 ## Bypass tests
 
 A hook that matches command text can be talked around, so this repository ships an adversarial corpus and a replay tool: [`tests/corpus/bypass_cases.jsonl`](../../tests/corpus/bypass_cases.jsonl) (229 commands, each with the minimum tier it must get) and [`tools/replay_corpus.py`](../../tools/replay_corpus.py). Categories: `bash -c` / `sh -c` / `eval`, `$(...)` and backticks, a dangerous command chained after a safe one (`;`, `&&`, `||`, pipes, newlines), variable indirection (`X=rm; $X -rf y`), absolute paths and quoting tricks (`/bin/rm`, `r""m`), `xargs` and `find -delete/-exec`, force-push variants, download or decoded payload piped to a shell, PowerShell aliases and abbreviations, secret files read through tier-0 commands, a redirect or a file command (`>`, `>&`, `cp`, `mv`, `sed -i`) into the hook's own controls (`.git/hooks/`, `.claude/settings.json`, the policy file, skills), including `/./`, `//` and trailing-dot forms of the path, plus benign controls that must stay allowed.
