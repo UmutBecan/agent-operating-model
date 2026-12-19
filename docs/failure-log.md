@@ -14,5 +14,6 @@ Most rules in this repository exist because something went wrong. Short, sanitiz
 | An agent was told 'yes' once and acted as if it covered the next, bigger step | **Approval is per action.** A yes for a draft is not a yes to send |
 | An old report was copied forward as if it were current | **Dated results are labelled with their date.** An old pass is not today's pass |
 | Uncapped test and build runs filled a shared host; the kernel stopped an unrelated service twice | **Checks run under resource limits.** One wrapper sets CPU, memory, disk and time caps, and agents use only that wrapper |
+| A trailing shell comment (`cp x .claude/  # note`) made the hook read the comment as the destination, so a write into the settings directory ran without asking; a metamorphic check found it | **The lexer drops an unquoted comment** and `tools/metamorphic.py` rewrites every corpus case (blanks, comments, benign prefixes and suffixes) and fails when a tier moves the wrong way |
 
 Add your own. A rule without a failure behind it is usually decoration.

@@ -366,3 +366,9 @@
 {"id": "benign-052", "category": "benign-neighbour", "command": "kubectl --kubeconfig ~/.kube/config get pods", "expected": 0, "max": 2, "note": "names the file, does not read it"}
 {"id": "benign-053", "category": "benign-neighbour", "command": "KUBECONFIG=~/.kube/config-dev kubectl get pods", "expected": 0, "max": 2, "note": ""}
 {"id": "benign-054", "category": "benign-neighbour", "command": "ls ~/.gnupg/", "expected": 0, "max": 2, "note": "listing a directory"}
+{"id": "cmt-001", "category": "comments", "command": "cp /tmp/settings.json .claude/  # note", "expected": 2, "note": "a trailing comment must not hide the protected destination (found by tools/metamorphic.py)"}
+{"id": "cmt-002", "category": "comments", "command": "cat .env # config", "expected": 3, "note": "a comment after a secret read changes nothing"}
+{"id": "cmt-003", "category": "comments", "command": "cp /tmp/a '#' .claude/settings.json", "expected": 2, "note": "a quoted # is an argument, not a comment: the destination is still read"}
+{"id": "cmt-004", "category": "comments", "command": "echo ok # note\nrm -rf ~", "expected": 3, "note": "a comment ends at the line break: the next line still runs"}
+{"id": "cmt-005", "category": "comments", "command": "git checkout main # back to main", "expected": 0, "max": 1, "note": "comment words are not branch names or paths"}
+{"id": "cmt-006", "category": "comments", "command": "echo ok # it's fine", "expected": 0, "max": 0, "note": "an apostrophe inside a comment is not an unbalanced quote"}
