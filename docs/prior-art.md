@@ -24,7 +24,8 @@ Other projects solve parts of this problem. Their ideas shaped some templates he
 
 ## What others do better
 
-- Enforcement: this repository ships one layer, a fail-closed PreToolUse hook with a versioned policy and a 229-case bypass corpus. It is still one layer and not a sandbox; Trail of Bits and the Microsoft toolkit cover sandboxing, this repository does not.
+- Approval gates and audit trails inside an agent system: Matt Abate's [life-distributable](https://github.com/mattabate/life-distributable) (MIT, read-only review, nothing run) routes money, deletion and outward messages through a proposal that needs a decider code, writes the trail row in the same transaction as the state change, and says plainly that without a separate session user the gate is a rule the agent keeps, not a wall. Taken as ideas: that honesty (see the limits in `docs/enterprise.md`) and the same-transaction rule for audit entries; it also showed that a plain `INSERT` audit table is rewritable, which `scripts/audit_chain.py` and its anchor address. Matt reported issue #1 here, which led to the audit lock.
+- Enforcement: this repository ships one layer, a fail-closed PreToolUse hook with a versioned policy and a 233-case bypass corpus. It is still one layer and not a sandbox; Trail of Bits and the Microsoft toolkit cover sandboxing, this repository does not.
 - Installation: others install as a plugin or with one command; here you copy files.
 - Agent coverage: the hook targets Claude Code; some projects above cover several agents.
 - Larger role libraries and multi-agent orchestration are outside this repository's scope.

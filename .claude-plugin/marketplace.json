@@ -1,0 +1,18 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "agent-operating-model",
+  "description": "Guardrails and an operating model for working with Claude Code: a measured command-tier hook and setup skills.",
+  "owner": {
+    "name": "Umut Becan",
+    "url": "https://github.com/UmutBecan"
+  },
+  "plugins": [
+    {
+      "name": "agent-operating-model",
+      "source": "./",
+      "description": "Fail-closed PreToolUse hook (allow / ask / block, 233 measured bypass cases) plus setup, command-check and decision-register skills.",
+      "category": "security",
+      "tags": ["security", "guardrails", "hooks", "audit", "governance"]
+    }
+  ]
+}

@@ -10,6 +10,31 @@ You do not need a framework. You need a few files the agents read every session 
 
 **In plain words.** AI coding assistants can run commands on your computer. This repository is a set of files and small checks that say what the assistant may do on its own, what needs your approval and what is never allowed, and that keep a dated list of open decisions so none is forgotten. You copy the files into your project; nothing is installed.
 
+## Install as a Claude Code plugin
+
+```text
+/plugin marketplace add UmutBecan/agent-operating-model
+/plugin install agent-operating-model@agent-operating-model
+```
+
+Or in one step (Claude Code 2.1.275 or later): `/plugin install agent-operating-model --marketplace UmutBecan/agent-operating-model`.
+
+This turns on the guard hook for every Bash, PowerShell, file and MCP call, and adds three skills: `/agent-operating-model:setup` (copy the templates into a project), `/agent-operating-model:check-command` (why a command is free, asked or blocked) and `/agent-operating-model:decisions` (open decisions with their age). Needs Python 3.10 or later; on Windows, Claude Code's Git Bash. Teams and organisations: [docs/enterprise.md](docs/enterprise.md). Sandboxing: [docs/sandbox.md](docs/sandbox.md).
+
+## Installed versus not installed
+
+The same 233 evasion attempts (`tests/corpus/bypass_cases.jsonl`), 207 of which should need a human or be blocked, under three setups. Run it yourself: `python tools/compare_baseline.py`.
+
+| Setup | Risky commands that run without a human | Of the 117 that must be blocked, blocked |
+|---|---|---|
+| Nothing installed, prompts off (auto-approve or bypass mode) | 207 | 0 |
+| Permission rules only (the deny/ask lists of the two example settings) | about 170 | 19 |
+| This hook installed | **0** (ask or block) | **117** |
+
+The middle row approximates Claude Code's own rule matcher, so read it as an estimate that, if anything, overstates the gap (it applies two example rule files together and does not model every Claude Code matching rule); the documentation itself says a Bash deny rule "isn't a security boundary" (`/usr/bin/curl` or `sh -c '...'` is not matched by `Bash(curl *)`). The pattern-only gaps are mostly redirects into protected files (35), PowerShell (22), `sudo`, wrappers such as `bash -c` and variables used as commands. In Claude Code's default mode every unlisted command asks anyway; the difference matters in auto mode, with broad allow rules and in bypass mode. The corpus is the author's own and the policy was tuned against it, so "0" means "none of these", not "none". "Without a human" counts an ask as stopped; in the real non-interactive session test below, a block (exit code 2) and an ask (`curl`, tier 2) both stopped the call even in bypass mode; an interactive ask was not tested.
+
+In a real session on Windows 11 (Claude Code 2.1.316, plugin loaded with `--plugin-dir`, `--permission-mode bypassPermissions`), asking Claude to run `rm -rf ./build` returned `Blocked (tier 3) by policy: rm -rf ./build [T3-rm-recursive-force, C-recursive-delete]` and the folder stayed.
+
 ## 60 seconds
 
 ```bash
@@ -62,11 +87,15 @@ flowchart LR
 | `scripts/decision_age.py` | Prints the age of each open decision. Python 3, no dependencies. |
 | `scripts/audit_chain.py` | A tamper-evident action log: each entry hashes the one before; `head` prints an anchor to keep off-host. Python 3, no dependencies. |
 | `hooks/pretooluse_tiers.py` + `policy/command-tiers.json` | A Claude Code PreToolUse hook that enforces the command tiers: allow, ask, or block (exit code 2), fail-closed. Every rule has an id and a rationale ([policy/README.md](policy/README.md)). An example, not a sandbox. |
-| `tests/corpus/bypass_cases.jsonl` + `tools/replay_corpus.py` | 229 evasion attempts with the minimum tier each must get, and a replay tool that exits 1 on any false allow. Results in [Bypass tests](examples/claude-code-permissions/README.md#bypass-tests). |
+| `tests/corpus/bypass_cases.jsonl` + `tools/replay_corpus.py` | 233 evasion attempts with the minimum tier each must get, and a replay tool that exits 1 on any false allow. Results in [Bypass tests](examples/claude-code-permissions/README.md#bypass-tests). |
 | `examples/claude-code-permissions/` | Copyable `.claude/settings.json` demo: allow `git status`, ask on `git push`, block `rm -rf`. `settings.strict.json` adds hard blocks on editing the settings and hooks and on git commands that lose work. |
 | `tests/` | Tests for the scripts and the hook: `python3 -m unittest discover -s tests`. |
 | `docs/failure-log.md` | The failures that created each rule. |
 | `docs/prior-art.md` | Related projects, what this takes as an idea, what they do better. |
+| `.claude-plugin/`, `hooks/hooks.json`, `hooks/run_hook.sh`, `skills/` | The repository as a Claude Code plugin and its own marketplace. |
+| `tools/explain.py`, `tools/compare_baseline.py` | Why a command gets its tier; the installed-versus-not comparison. |
+| `docs/sandbox.md`, `docs/enterprise.md`, `examples/enterprise/` | Sandbox layers, and team or organisation roll-out with managed settings. |
+| `docs/owasp-agentic-mapping.md` | Coverage against the OWASP Top 10 for Agentic Applications 2026. |
 
 ## Enforcement, honestly
 
