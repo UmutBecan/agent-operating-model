@@ -35,3 +35,11 @@ This is defense in depth on top of Claude Code's own permission rules. It is not
 - Aliases, shell functions defined in earlier calls, and files sourced from the environment are outside what one command line shows.
 - Variable resolution is linear and literal: it does not follow branches, loops, `read`, or arithmetic.
 - Paths: relative paths are resolved from the payload's `cwd` and from `cd` inside the command; globs are expanded only against files that exist when the hook runs, so a file created later in the same command is not seen. A symlink created or swapped between the decision and the command running is not seen either. Archives and patches are judged by their contents only when the file can be read when the hook runs; from a pipe or stdin they ask. A file written by a program the hook allows (a build step, a script) is not seen at all. Tools other than Bash, PowerShell, Write/Edit/MultiEdit/NotebookEdit, Read/Grep/NotebookRead and MCP tools are not judged.
+
+## Changes in 1.4.0
+
+- New checks: `C-env-assignment` (block) and `C-env-assignment-ask` (ask) read the lists in `structure.env_assignments` (`block`, `block_prefixes`, `ask`); `C-analysis-limit` (ask) covers commands over 200000 characters. All three are optional when loading, so a policy file from 1.3.0 still loads and simply does not apply them.
+- New rules: `T0-cd`, `T2-git-discard-work` (stash drop and clear, `checkout -- path` or `.`, `checkout -f`, `-B`, `switch -f` and `-C`, `reflog delete` and `expire`, `tag -d`, `worktree remove --force`), `T2-env-secret-read` (`/proc/self/environ`, `$GITHUB_TOKEN`).
+- Widened: `T3-secret-file-any-argument` and the path rule `B-cloud-credentials` cover kube, docker, gcloud, gh, op, gnupg, azure, terraform, vault and `gha-creds-*.json`; `REV:path` such as `git show HEAD:.env` is judged; `id_ecdsa` and `id_dsa` join the blocked keys.
+- Not covered on purpose: `~/.npmrc` and shell history files are read in everyday debugging; add your own rule if you want them asked.
+- Environment variable `AOM_HOOK_BUDGET_S` (seconds, default 10, 0 = off) sets the hook's own time budget; at the limit the hook exits 2.

@@ -39,6 +39,7 @@ import posixpath
 import re
 import sys
 import tarfile
+import threading
 import time
 import zipfile
 
@@ -72,6 +73,9 @@ DEFAULT_MCP = {"default_tier": 2, "rules": {t: [] for t in range(4)},
                              "target_path", "new_path", "source", "source_path", "directory", "dir", "output",
                              "output_path", "uri", "notebook_path", "paths", "files", "file_paths",
                              "sources", "targets")}
+OPTIONAL_CHECK_IDS = ("C-env-assignment", "C-env-assignment-ask", "C-analysis-limit")
+DASHES = "\u2013\u2014\u2015\u2212"  # en dash, em dash, horizontal bar, minus sign: PowerShell reads them as "-"
+MAX_COMMAND_CHARS = 200_000  # beyond this the hook asks instead of analysing (a watchdog also bounds the time)
 LEGACY_STRUCTURE = {  # what the 0.1.0 hook assumed; used only for the legacy policy format
     "shells": {"posix": ["bash", "sh", "zsh"], "powershell": ["pwsh", "powershell"], "cmd": ["cmd"]},
     "prefix_commands": {"sudo": {}, "env": {}},
@@ -137,7 +141,7 @@ def _build(pol, raw):
     mcp = _build_mcp(pol.get("mcp"), seen)
     checks = {}
     for c in pol.get("checks", []):
-        if c.get("id") not in CHECK_IDS or not c.get("rationale"):
+        if c.get("id") not in CHECK_IDS + OPTIONAL_CHECK_IDS or not c.get("rationale"):
             raise ValueError(f"unknown check or missing rationale: {c.get('id')!r}")
         checks[c["id"]] = _tier(c.get("tier"), c["id"])
     missing = [i for i in CHECK_IDS if i not in checks]
@@ -502,7 +506,7 @@ def expand(word, env):
 
 def basename(word):
     b = re.split(r"[\\/]", word)[-1].lower()
-    return b[:-4] if b.endswith(".exe") else b
+    return b[:-4] if b.endswith((".exe", ".cmd", ".bat", ".com")) else b
 
 
 def _tokens_to_words(seg):
@@ -553,6 +557,22 @@ def powershell_inner(args):
     return "opaque", ""
 
 
+def env_assignment_tier(name, ctx):
+    """Tier for setting an environment variable in front of a command or with export. Loader and startup
+    variables (LD_PRELOAD, BASH_ENV, NODE_OPTIONS ...) make an innocent command run attacker code, so they
+    block; variables that redirect where tools look or which editor runs ask. Anything else is free
+    (FOO=bar npm test is everyday work). The lists live in the policy (structure.env_assignments)."""
+    spec = ctx.pol["structure"].get("env_assignments")
+    if not spec:
+        return 0
+    up = name.upper()
+    if up in spec.get("block", ()) or up.startswith(tuple(spec.get("block_prefixes", ()))):
+        return ctx.bump(ctx.pol["checks"].get("C-env-assignment", 3), "C-env-assignment")
+    if up in spec.get("ask", ()):
+        return ctx.bump(ctx.pol["checks"].get("C-env-assignment-ask", 2), "C-env-assignment-ask")
+    return 0
+
+
 def classify_words(words, env, ctx, depth, windows, redirects=()):
     """Judge one simple command given as a list of unquoted words. Returns a tier."""
     pol, st = ctx.pol, ctx.pol["structure"]
@@ -567,11 +587,12 @@ def classify_words(words, env, ctx, depth, windows, redirects=()):
     for w in words:
         text, changed = expand(w, env)
         expanded.extend((text.split() or [""]) if changed else [text])
-    words = expanded
+    words = [("-" + w[1:]) if w[:1] and w[0] in DASHES else w for w in expanded]  # PowerShell accepts en/em dashes
     # leading VAR=value words: alone they persist for later segments, before a command they are local
     assigns = []
     while words and ASSIGN.match(words[0]):
         assigns.append(ASSIGN.match(words[0]))
+        best = max(best, env_assignment_tier(assigns[-1].group(1), ctx))
         words = words[1:]
     if not words:
         for m in assigns:
@@ -582,6 +603,7 @@ def classify_words(words, env, ctx, depth, windows, redirects=()):
             m = ASSIGN.match(w)
             if m:
                 env[m.group(1)] = m.group(2)
+                best = max(best, env_assignment_tier(m.group(1), ctx))
         if all(ASSIGN.match(w) or w.startswith("-") for w in words[1:]):
             return best
     # prefix commands (sudo, env, nohup, time, exec, ...): their options are skipped
@@ -597,6 +619,7 @@ def classify_words(words, env, ctx, depth, windows, redirects=()):
             if name == "env" and ASSIGN.match(w):
                 m = ASSIGN.match(w)
                 env[m.group(1)] = m.group(2)
+                best = max(best, env_assignment_tier(m.group(1), ctx))
                 j += 1
             elif w in value_opts:
                 j += 2
@@ -638,6 +661,10 @@ def classify_words(words, env, ctx, depth, windows, redirects=()):
             best = max(best, classify_text(" ".join(args), ctx, depth - 1, windows, dict(env)))
     elif cmd in st["source_commands"]:
         best = max(best, ctx.bump(pol["checks"].get("C-source", 2), "C-source"))
+    elif cmd == "trap":  # the action is shell source that runs later: `trap 'git push -f origin main' EXIT`
+        action = next((a for a in args if a != "--" and not a.startswith("-")), "")
+        if action and action != "-":
+            best = max(best, classify_text(action, ctx, depth - 1, windows, dict(env)))
     elif cmd == "xargs":
         j = 0
         while j < len(args) and args[j].startswith("-"):
@@ -867,6 +894,9 @@ def classify_text(command, ctx, depth, windows, env):
     pol = ctx.pol
     command = str(command)
     best = 0
+    if len(command) > MAX_COMMAND_CHARS:  # too long to judge in bounded time: a human reads it
+        return ctx.bump(max(pol["checks"].get("C-analysis-limit", 2), 3 if rule_hits_tier3(command, ctx) else 0),
+                        "C-analysis-limit")
     if depth <= 0:
         return ctx.bump(max(pol["checks"]["C-depth-exceeded"], 3 if rule_hits_tier3(command, ctx) else 0), "C-depth-exceeded")
     if "$(" in command or "`" in command or "<(" in command or ">(" in command:
@@ -1243,6 +1273,33 @@ def judge(payload, pol):
     return None
 
 
+# Secrets must not reach block/ask messages or the audit chain: a hash chain makes a leaked value permanent.
+_REDACT = (
+    (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)"), "[REDACTED:private-key]"),
+    (re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})"), "[REDACTED:github-token]"),
+    (re.compile(r"\bsk-ant-[A-Za-z0-9_-]{16,}"), "[REDACTED:anthropic-key]"),
+    (re.compile(r"\bsk-[A-Za-z0-9_-]{20,}"), "[REDACTED:api-key]"),
+    (re.compile(r"\bxox[abposr]-[A-Za-z0-9-]{10,}"), "[REDACTED:slack-token]"),
+    (re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"), "[REDACTED:aws-key-id]"),
+    (re.compile(r"\bAIza[0-9A-Za-z_-]{30,}"), "[REDACTED:google-key]"),
+    (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"), "[REDACTED:jwt]"),
+    (re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{16,}"), r"\1 [REDACTED:credential]"),
+    (re.compile(r"(?<=://)([^/\s:@]+):[^/\s@]+(?=@)"), r"\1:[REDACTED:url-password]"),
+    (re.compile(r"(?i)((?:pass(?:word|wd)?|pwd|secret|token|api[_-]?key|access[_-]?key|auth(?:orization)?|credential)[\w-]*"
+                r"\s*[=:]\s*)(?:\"[^\"]*\"|'[^']*'|[^\s;&|]+)"), r"\1[REDACTED:value]"),
+    (re.compile(r"(?i)(--?(?:pass(?:word)?|token|secret|api-?key)\s+)\S+"), r"\1[REDACTED:value]"),
+)
+
+
+def redact(text):
+    """Replace secret-looking values with [REDACTED:kind]. Pattern-based, so it misses what it does not know;
+    it keeps the command shape (names, flags, paths) for the human reading the log."""
+    text = str(text)
+    for rx, repl in _REDACT:
+        text = rx.sub(repl, text)
+    return text
+
+
 def _ids(rule_ids):
     return f" [{', '.join(rule_ids[:4])}]" if rule_ids else ""
 
@@ -1255,15 +1312,33 @@ def decide(payload, pol, judged=None):
         return 0, None, ""
     tier, _, command, rule_ids = j
     if tier == 3:
-        return 2, None, f"Blocked (tier 3) by policy: {command[:120]}{_ids(rule_ids)}"
+        return 2, None, f"Blocked (tier 3) by policy: {redact(command)[:120]}{_ids(rule_ids)}"
     if tier == 2:
         out = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
-                                      "permissionDecisionReason": f"Tier 2 (needs a human): {command[:120]}{_ids(rule_ids)}"}}
+                                      "permissionDecisionReason": f"Tier 2 (needs a human): {redact(command)[:120]}{_ids(rule_ids)}"}}
         return 0, json.dumps(out), ""
     return 0, None, ""
 
 
+def _watchdog(seconds):
+    """Block (exit 2) when the analysis runs past its own budget. Claude Code stops a hook at its timeout and
+    then lets the call through; ending first with exit code 2 keeps the call blocked. Works on Windows."""
+    def fire():
+        sys.stderr.write(f"Blocked: policy analysis exceeded {seconds:g}s (command too complex to judge); failing closed\n")
+        sys.stderr.flush()
+        os._exit(2)
+    timer = threading.Timer(seconds, fire)
+    timer.daemon = True
+    timer.start()
+    return timer
+
+
 def main():
+    try:
+        budget = float(os.environ.get("AOM_HOOK_BUDGET_S", "10"))
+    except ValueError:
+        budget = 10.0
+    watchdog = _watchdog(budget) if budget > 0 else None
     try:
         payload = json.load(sys.stdin)
         pol = load_policy()
@@ -1275,15 +1350,18 @@ def main():
             sys.path.insert(0, os.path.join(HERE, "..", "scripts"))
             import audit_chain
             action = f"tier{tier} decision (policy {pol['version']} sha256:{pol['sha256'][:12]}){_ids(rule_ids)}"
+            subject = redact(subject)[:200]  # redact first, then cut, so a secret cannot straddle the cut
             try:
-                audit_chain.append(log, "agent", action, subject[:200])
+                audit_chain.append(log, "agent", action, subject)
             except OSError:  # lock timeout or I/O error; a damaged chain (ValueError) still fails closed
                 if tier != 1:  # tier 2 and 3 stay fail-closed
                     raise
-                audit_chain.buffer_pending(log, "agent", action, subject[:200])
+                audit_chain.buffer_pending(log, "agent", action, subject)
     except Exception as exc:  # fail closed
         sys.stderr.write(f"Blocked: policy hook error ({type(exc).__name__}: {str(exc)[:160]}); failing closed\n")
         sys.exit(2)
+    if watchdog:
+        watchdog.cancel()
     if out:
         sys.stdout.write(out)
     if err:

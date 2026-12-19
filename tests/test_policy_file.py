@@ -90,6 +90,7 @@ class SameDecisionsAsLegacy(unittest.TestCase):
             "(^|/)\\.github/workflows/": "(^|/)\\.github/workflows(/|$)",
             "(^|/)migrations?/": "(^|/)migrations?(/|$)",
             "(^|/)\\.git/": "(^|/)\\.git(/|$)",
+            "(^|/)id_(rsa|ed25519)": "(^|/)id_(rsa|ed25519|ecdsa|dsa)",  # 1.4.0 adds ecdsa and dsa keys
         }
         for pattern in legacy["protected_paths"] + legacy["blocked_paths"]:
             self.assertIn(widened.get(pattern, pattern), new_paths)
@@ -126,7 +127,7 @@ class PolicyFileContent(unittest.TestCase):
             self.assertTrue(len(r["rationale"]) > 3, r["id"])
 
     def test_every_check_is_defined_with_a_rationale(self):
-        self.assertEqual({c["id"] for c in self.data["checks"]}, set(h.CHECK_IDS))
+        self.assertEqual({c["id"] for c in self.data["checks"]}, set(h.CHECK_IDS) | set(h.OPTIONAL_CHECK_IDS))
         for c in self.data["checks"]:
             self.assertTrue(len(c["rationale"]) > 20, c["id"])
 

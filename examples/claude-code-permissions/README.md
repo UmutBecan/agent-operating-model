@@ -66,7 +66,7 @@ Deny patterns match what Claude usually writes, not every form a shell accepts; 
 
 ## Bypass tests
 
-A hook that matches command text can be talked around, so this repository ships an adversarial corpus and a replay tool: [`tests/corpus/bypass_cases.jsonl`](../../tests/corpus/bypass_cases.jsonl) (229 commands, each with the minimum tier it must get) and [`tools/replay_corpus.py`](../../tools/replay_corpus.py). Categories: `bash -c` / `sh -c` / `eval`, `$(...)` and backticks, a dangerous command chained after a safe one (`;`, `&&`, `||`, pipes, newlines), variable indirection (`X=rm; $X -rf y`), absolute paths and quoting tricks (`/bin/rm`, `r""m`), `xargs` and `find -delete/-exec`, force-push variants, download or decoded payload piped to a shell, PowerShell aliases and abbreviations, secret files read through tier-0 commands, a redirect or a file command (`>`, `>&`, `cp`, `mv`, `sed -i`) into the hook's own controls (`.git/hooks/`, `.claude/settings.json`, the policy file, skills), including `/./`, `//` and trailing-dot forms of the path, plus benign controls that must stay allowed.
+A hook that matches command text can be talked around, so this repository ships an adversarial corpus and a replay tool: [`tests/corpus/bypass_cases.jsonl`](../../tests/corpus/bypass_cases.jsonl) (327 commands, each with the minimum tier it must get; 80 are benign controls) and [`tools/replay_corpus.py`](../../tools/replay_corpus.py). Categories: `bash -c` / `sh -c` / `eval`, `$(...)` and backticks, a dangerous command chained after a safe one (`;`, `&&`, `||`, pipes, newlines), variable indirection (`X=rm; $X -rf y`), absolute paths and quoting tricks (`/bin/rm`, `r""m`), `xargs` and `find -delete/-exec`, force-push variants, download or decoded payload piped to a shell, PowerShell aliases and abbreviations, secret files read through tier-0 commands, a redirect or a file command (`>`, `>&`, `cp`, `mv`, `sed -i`) into the hook's own controls (`.git/hooks/`, `.claude/settings.json`, the policy file, skills), including `/./`, `//` and trailing-dot forms of the path, plus benign controls that must stay allowed.
 
 ```bash
 python tools/replay_corpus.py            # exit 1 on any FALSE ALLOW; add --strict to fail on under-blocks too
@@ -74,7 +74,7 @@ python tools/replay_corpus.py            # exit 1 on any FALSE ALLOW; add --stri
 
 A FALSE ALLOW is a command that should need a human (expected tier 2 or 3) but gets tier 0 or 1 and would run unasked. An under-block is expected tier 3 but only asks (tier 2).
 
-Real runs on the corpus as it was then, 185 cases (Windows 11, Python 3.12.10, 2026-11-17; the current corpus has 229, see below):
+Real runs on the corpus as it was then, 185 cases (Windows 11, Python 3.12.10, 2026-11-17; the current corpus has 327, see below):
 
 | Hook | Cases | FALSE ALLOW | Under-block | Exit |
 |---|---|---|---|---|

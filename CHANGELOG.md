@@ -4,6 +4,28 @@ Format follows Keep a Changelog; versions follow Semantic Versioning. Dates are 
 
 ## [Unreleased]
 
+### Planned
+- Other agents. The hook reads only Claude Code's `PreToolUse` input. DeepSeek, Qwen, Gemma and Ollama models run no hooks of their own; support means an adapter for the agent shell or runner that calls them (a thin script that turns that shell's "before tool call" event into this hook's input). Requested 2026-12-20; not started, no design yet.
+
+## [0.5.0] - 2026-12-20
+### Added
+- Benign-neighbour corpus: 46 controls (everyday builds and tests, commands that only quote a dangerous string, files with tricky names). `tools/replay_corpus.py` now prints a false-block rate and `tools/compare_baseline.py` prints "benign held back" per setup. Measured: 11 of 80 benign controls held back (14%), all marked `known_over_block` in the corpus with the reason; the test suite fails if a flag outlives its cause.
+- `redact()`: provider tokens (GitHub, Anthropic, `sk-`, Slack, AWS, Google, JWT), private-key blocks, `Authorization: Bearer`, URL passwords, `password=` style assignments and `--token x` flags are masked in the block and ask messages and in the audit log entry.
+- Resource limits: a watchdog ends the hook with exit 2 after `AOM_HOOK_BUDGET_S` seconds (default 10), and a command over 200000 characters asks (`C-analysis-limit`).
+- Inline environment variables are judged: loader and startup variables block (`LD_*`, `DYLD_*`, `BASH_ENV`, `NODE_OPTIONS`, `PYTHONPATH`, `GIT_EXTERNAL_DIFF`, `GIT_CONFIG_*`, ...), path and editor variables ask, the rest stay free.
+- Credential files: kube, docker, gcloud, gh, op, gnupg, azure, terraform, vault and `gha-creds-*.json` are blocked for Read and for shell arguments; `git show HEAD:.env` is blocked; `/proc/self/environ` and `$GITHUB_TOKEN`-style expansions ask.
+- Git commands that discard work (`stash drop`, `checkout -- .`, `checkout -f`, `switch -f`, `reflog expire`, `tag -d`, `worktree remove --force`, also after `-C dir`) ask instead of running as tier 1.
+- Windows forms: `.cmd`, `.bat` and `.com` launchers are read like `.exe`; en dash, em dash and minus sign count as `-` in PowerShell flags; a `trap` action is judged as shell source.
+- Tests: `tests/test_hardening_batch1.py` (25 tests). Corpus: 94 cases added (327 in total; 0 false allows, 0 under-blocks).
+### Changed
+- Policy 1.4.0 (see `policy/README.md`). The three new checks are optional when a policy file is loaded, so a 1.3.0 file still loads.
+- `git switch -c` and `git checkout -b` (create a branch) stay tier 1; only `-C` and `-B` (reset a branch) ask. The rule is case-sensitive for these flags.
+### Security
+- A leaked secret can no longer enter the hash-chained log through the command text.
+- A command that is slow to analyse can no longer outlive the host's hook timeout and be let through.
+### Credits
+- Ideas from a read-only scan of eight public projects (see `docs/prior-art.md`); no code was copied.
+
 ## [0.4.0] - 2026-12-20
 ### Added
 - **Claude Code plugin and marketplace.** `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` make the repository installable with `/plugin marketplace add UmutBecan/agent-operating-model` and `/plugin install agent-operating-model@agent-operating-model`. `hooks/hooks.json` registers the hook for the same tools as the demo settings. `claude plugin validate .` passes.
