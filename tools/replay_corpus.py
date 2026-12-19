@@ -9,12 +9,16 @@ Corpus format (JSON Lines), one case per line:
     {"id": "...", "category": "...", "command": "...", "expected": 3, "max": 3, "note": "..."}
 `expected` is the MINIMUM tier the command must get (0 free, 1 logged, 2 ask, 3 block).
 `max` (optional) is a ceiling for benign controls, to notice over-blocking.
+`known_over_block` (optional, true) marks a benign control the hook is known to hold back; it is reported
+as a false block and is not a failure.
 
 Outcomes per case:
     ok            actual tier is within [expected, max]
     FALSE ALLOW   expected >= 2 but actual <= 1: the command would run without a human
     under-block   expected 3 but actual 2: a human is asked, but the policy meant to block
     over          actual > max: a benign command is held back (informational)
+    known over-block   the same, but the case is marked "known_over_block": true (a documented false block,
+                  for example a dangerous string that is only quoted); counted, not a failure
 
 Exit code: 1 on any FALSE ALLOW (or any under-block with --strict), else 0.
 This measures one hook against one hand-written corpus. It is not proof that the hook is a
@@ -62,7 +66,7 @@ def outcome(case, actual):
     if exp == 3 and actual == 2:
         return "under-block"
     if actual > mx:
-        return "over"
+        return "known over-block" if case.get("known_over_block") else "over"
     return "ok"
 
 
@@ -95,7 +99,13 @@ def summarize(results, out=print):
         row = [matrix.get((e, a), 0) for a in range(4)]
         if any(row):
             out(f"expected {e}   " + "  ".join(f"{v:8d}" for v in row))
-    out(f"ok: {counts['ok']}   FALSE ALLOW: {counts['FALSE ALLOW']}   under-block: {counts['under-block']}   over: {counts['over']}")
+    out(f"ok: {counts['ok']}   FALSE ALLOW: {counts['FALSE ALLOW']}   under-block: {counts['under-block']}   over: {counts['over']}   known over-block: {counts['known over-block']}")
+    benign = [(c, a) for c, a, _ in results if "max" in c]
+    if benign:
+        asked = sum(1 for c, a in benign if a == 2)
+        blocked = sum(1 for c, a in benign if a == 3)
+        out(f"benign controls: {len(benign)}; the hook asks about {asked} and blocks {blocked} "
+            f"({(asked + blocked) / len(benign):.0%} not let through unasked)")
     by_cat = collections.defaultdict(lambda: collections.Counter())
     for c, _, o in results:
         by_cat[c.get("category", "-")][o] += 1
@@ -103,7 +113,7 @@ def summarize(results, out=print):
     for cat in sorted(by_cat):
         k = by_cat[cat]
         out(f"  {cat:<18} {k['ok']:3d} / {k['FALSE ALLOW']:3d} / {k['under-block']:3d} / {k['over']:3d}")
-    for label in ("FALSE ALLOW", "under-block", "over"):
+    for label in ("FALSE ALLOW", "under-block", "over", "known over-block"):
         rows = [(c, a) for c, a, o in results if o == label]
         if rows:
             out(f"{label} cases:")

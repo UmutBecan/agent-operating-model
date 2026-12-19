@@ -1,6 +1,6 @@
 {
   "schema": "command-tiers/1",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Command tiers for the PreToolUse hook. Review changes like code: every rule has an id and a rationale, and every rule needs a test or a corpus case. Defense in depth, not a security boundary. See policy/README.md.",
   "default_tier": 2,
   "rules": [
@@ -9,6 +9,12 @@
       "tier": 0,
       "pattern": "^(ls|pwd|cat|head|tail|wc|echo|date|which|whoami|grep|rg|find)(\\s|$)",
       "rationale": "Read-only inspection commands. find is judged again for -delete and -exec; redirects are judged separately."
+    },
+    {
+      "id": "T0-cd",
+      "tier": 0,
+      "pattern": "^(cd|pushd|popd)(\\s|$)",
+      "rationale": "Changing directory writes nothing. The hook tracks the new directory so later relative paths are judged against it; a target with a variable or glob already asks (default-unknown)."
     },
     {
       "id": "T0-git-read",
@@ -33,6 +39,24 @@
       "tier": 0,
       "pattern": "^(dir|type|Get-ChildItem|Get-Location|Select-String)(\\s|$)",
       "rationale": "Windows read-only listing and search commands."
+    },
+    {
+      "id": "T2-git-discard-work",
+      "tier": 2,
+      "pattern": "^git (stash\\s+(drop|clear)(\\s|$)|checkout\\s+((?-i:-f|-B)|--force)(\\s|$)|checkout\\s+(\\.|--)(\\s|$)|checkout\\s+.*\\s--(\\s|$)|switch\\s+((?-i:-f|-C)|--force|--discard-changes|--force-create)(\\s|$)|reflog\\s+(delete|expire)(\\s|$)|tag\\s+(-d|--delete)(\\s|$)|worktree\\s+remove\\s+.*(-f|--force)(\\s|$)|worktree\\s+prune(\\s|$))",
+      "rationale": "Local git commands that discard uncommitted work or history pointers. The text rule covers the flag-first spellings; the structural check in the hook (`_git_discards`) covers a force flag in any position or bundle (`checkout main -f`, `-qf`), `--patch`, and path operands (`checkout HEAD file`, `checkout src/`). It is not covered by T1-git-local, which is for recoverable steps."
+    },
+    {
+      "id": "T2-env-secret-read",
+      "tier": 2,
+      "pattern": "(/proc/[^/\\s]+(/task/[^/\\s]+)?/environ|\\$\\{![A-Za-z_]\\w*\\}|\\$\\{?[A-Za-z0-9_]*(TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY|CREDENTIALS?)[A-Za-z0-9_]*\\}?|\\$env:[A-Za-z0-9_]*(TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY|CREDENTIALS?)|\\b(Get-ChildItem|gci|dir|ls|Get-Item|gi|Get-Content|gc|type)\\s+(\\S+\\s+)*env:)",
+      "rationale": "Reading the process environment (/proc/PID/environ, `Get-ChildItem env:`), indirect expansion (`${!name}`) or expanding a variable whose name says it holds a secret (echo $GITHUB_TOKEN, $env:GITHUB_TOKEN) puts the value into the transcript. Asks, because tools legitimately receive such variables. `export -p`, `declare -x` and `printenv` fall to the default tier (ask). /proc/PID/environ read by a file command is blocked by B-proc-environ."
+    },
+    {
+      "id": "T2-credential-path-mention",
+      "tier": 2,
+      "pattern": "(^|[\\s/\\\\\\\"'=<>:~])(\\.aws/sso|\\.kube/config|\\.docker/config\\.json|\\.vault-token|\\.gnupg|\\.azure/(accessTokens|msal)|\\.config/(gcloud|gh|op)|\\.terraform\\.d/credentials|gha-creds-[^\\s/\\\\]*\\.json|\\.config/helm/repositories\\.yaml)(?![\\w-])",
+      "rationale": "A command that names a cloud, container or tool credential file (kubectl --kubeconfig ~/.kube/config, ls ~/.gnupg/). Asks, because naming is not reading; commands that read the file (cat, grep, cp, tar ...) are blocked by the read path rules (B-cloud-credentials), also after a cd and through a glob."
     },
     {
       "id": "T1-git-local",
@@ -199,8 +223,8 @@
     {
       "id": "T3-secret-file-any-argument",
       "tier": 3,
-      "pattern": "(^|[\\s/\\\\\\\"'=<>])(\\.env(?!\\.(example|sample|template)(\\s|$))(\\.\\w+)?(?!\\w)|id_(rsa|ed25519|ecdsa|dsa)|[^\\s/\\\\]*\\.pem(?!\\w)|\\.aws/credentials|\\.netrc|\\.pgpass|\\.git-credentials|etc/shadow)",
-      "rationale": "Any command that names a credential file (.env, SSH keys, .pem, cloud and netrc credentials, /etc/shadow) as an argument or redirect target, not only cat. Template files such as .env.example are allowed."
+      "pattern": "(^|[\\s/\\\\\\\"'=<>:~])(\\.env(?!\\.(example|sample|template)(\\s|$))(\\.\\w+)?(?!\\w)|id_(rsa|ed25519|ecdsa|dsa)|[^\\s/\\\\\\\"'=<>:~]*\\.pem(?!\\w)|\\.aws/credentials|\\.netrc|\\.pgpass|\\.git-credentials|etc/shadow)",
+      "rationale": "Any command that names a credential file (.env, SSH keys, .pem, cloud and netrc credentials, /etc/shadow) as an argument or redirect target, not only cat. Template files such as .env.example are allowed. 1.4.0: also `REV:path` (git show HEAD:.env) and a leading `~`; id_ecdsa and id_dsa join the keys."
     }
   ],
   "path_rules": [
@@ -244,7 +268,7 @@
     {
       "id": "B-ssh-keys",
       "kind": "blocked",
-      "pattern": "(^|/)id_(rsa|ed25519)",
+      "pattern": "(^|/)id_(rsa|ed25519|ecdsa|dsa)",
       "rationale": "Private keys.",
       "read": true
     },
@@ -284,9 +308,43 @@
       "kind": "protected",
       "pattern": "(^|/)\\.claude/(commands|agents|skills|output-styles)(/|$)",
       "rationale": "Slash commands, subagents and skills are instructions (and, for skills, scripts) the agent follows in later sessions."
+    },
+    {
+      "id": "B-cloud-credentials",
+      "kind": "blocked",
+      "read": true,
+      "pattern": "(^|/)(\\.aws/(credentials|sso)|\\.kube/config|\\.docker/config\\.json|\\.azure/(accessTokens|msal)[^/]*|\\.config/(gcloud|gh|op)(/|$)|\\.gnupg(/|$)|\\.vault-token|\\.netrc|_netrc|\\.pgpass|\\.git-credentials|\\.terraform\\.d/credentials\\.tfrc\\.json|gha-creds-[^/]*\\.json|\\.config/helm/repositories\\.yaml)",
+      "rationale": "Cloud, container and tool credentials (~/.aws/config is not listed: it names profiles, not keys): reading them hands a session the keys. .npmrc and shell history are left out on purpose (project .npmrc files and history are read in everyday debugging); ask for them with a rule of your own if you need it."
+    },
+    {
+      "id": "B-proc-environ",
+      "kind": "blocked",
+      "read": true,
+      "pattern": "(^|/)proc/[^/]+(/task/[^/]+)?/environ$",
+      "rationale": "The environment of a running process, including the agent's own, holds every secret passed to it."
     }
   ],
   "checks": [
+    {
+      "id": "C-env-assignment",
+      "tier": 3,
+      "rationale": "Variables that make an otherwise harmless command load or run code of the caller's choice and that no everyday task needs: LD_PRELOAD, LD_AUDIT, DYLD_INSERT_LIBRARIES, BASH_ENV, PROMPT_COMMAND, GIT_EXTERNAL_DIFF, GIT_CONFIG_* and GIT_EXEC_PATH. Also judged after sudo, time and env, with `+=`, and as `$env:NAME=` in PowerShell."
+    },
+    {
+      "id": "C-env-assignment-ask",
+      "tier": 2,
+      "rationale": "Variables that can redirect or add code but are also used every day (PATH, NODE_OPTIONS, PYTHONPATH, LD_LIBRARY_PATH, GIT_SSH_COMMAND, EDITOR ...): a human looks. `PYTHONPATH=. pytest` and `NODE_OPTIONS=--max-old-space-size=4096 npm run build` are the common legitimate cases."
+    },
+    {
+      "id": "C-credential-glob",
+      "tier": 2,
+      "rationale": "A glob that may match files in a credential directory (~/.kube/*, ~/.config/gh/h*) given to a command that reads files: the match cannot be known here, so a human decides."
+    },
+    {
+      "id": "C-analysis-limit",
+      "tier": 2,
+      "rationale": "The command is longer than the hook analyses in bounded time (100000 characters); a human reads it. An in-process watchdog also blocks (exit 2) after AOM_HOOK_BUDGET_S seconds (default 10, 1-25), but one regex call cannot be interrupted from inside the process; the plugin launcher therefore runs the hook under GNU timeout where it exists (AOM_LAUNCHER_TIMEOUT_S, default 25)."
+    },
     {
       "id": "C-recursive-delete",
       "tier": 3,
@@ -490,6 +548,81 @@
       "-J",
       "-R",
       "-S"
+    ],
+    "env_assignments": {
+      "block": [
+        "LD_PRELOAD",
+        "LD_AUDIT",
+        "DYLD_INSERT_LIBRARIES",
+        "DYLD_FORCE_FLAT_NAMESPACE",
+        "BASH_ENV",
+        "PROMPT_COMMAND",
+        "GIT_EXTERNAL_DIFF",
+        "GIT_CONFIG_COUNT",
+        "GIT_CONFIG_PARAMETERS",
+        "GIT_EXEC_PATH",
+        "CLAUDE_CONFIG_DIR"
+      ],
+      "block_prefixes": [
+        "GIT_CONFIG_KEY_",
+        "GIT_CONFIG_VALUE_"
+      ],
+      "ask": [
+        "PATH",
+        "IFS",
+        "HOME",
+        "XDG_CONFIG_HOME",
+        "NODE_PATH",
+        "NODE_OPTIONS",
+        "PYTHONPATH",
+        "PYTHONSTARTUP",
+        "PYTHONHOME",
+        "PERL5OPT",
+        "PERL5LIB",
+        "RUBYOPT",
+        "RUBYLIB",
+        "ENV",
+        "SHELLOPTS",
+        "BASHOPTS",
+        "PS4",
+        "CDPATH",
+        "EDITOR",
+        "VISUAL",
+        "GIT_EDITOR",
+        "GIT_SEQUENCE_EDITOR",
+        "PAGER",
+        "GIT_PAGER",
+        "MANPAGER",
+        "BROWSER",
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_SSH",
+        "GIT_SSH_COMMAND",
+        "GIT_ASKPASS",
+        "SSH_ASKPASS",
+        "GIT_CONFIG_GLOBAL",
+        "GIT_CONFIG_SYSTEM",
+        "JAVA_TOOL_OPTIONS",
+        "_JAVA_OPTIONS"
+      ],
+      "ask_prefixes": [
+        "LD_",
+        "DYLD_"
+      ]
+    },
+    "credential_dirs": [
+      "/.aws/",
+      "/.kube/",
+      "/.docker/",
+      "/.gnupg/",
+      "/.azure/",
+      "/.ssh/",
+      "/.config/gcloud/",
+      "/.config/gh/",
+      "/.config/op/",
+      "/.terraform.d/",
+      "/.vault",
+      "/.config/helm/"
     ]
   },
   "mcp": {

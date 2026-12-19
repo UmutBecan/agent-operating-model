@@ -69,7 +69,7 @@ def pattern_tier(command, rules):
     return tier
 
 
-KEYS = {"ok": "ok", "FALSE ALLOW": "false_allow", "under-block": "under_block", "over": "over"}
+KEYS = {"ok": "ok", "FALSE ALLOW": "false_allow", "under-block": "under_block", "over": "over", "known over-block": "known_over"}
 
 
 def outcome(actual, case):
@@ -91,9 +91,11 @@ def run():
     benign = sum(1 for c in cases if "max" in c)
     result = {"cases": len(cases), "risky": risky, "must_block": must_block, "benign": benign, "setups": {}}
     for name, tiers in setups.items():
-        counts = {"ok": 0, "false_allow": 0, "under_block": 0, "over": 0}
+        counts = {"ok": 0, "false_allow": 0, "under_block": 0, "over": 0, "known_over": 0}
         for t, c in zip(tiers, cases):
             counts[outcome(t, c)] += 1
+        counts["held_back"] = sum(1 for t, c in zip(tiers, cases) if "max" in c and t >= 2)  # benign controls it asks about or blocks
+        counts["benign_blocked"] = sum(1 for t, c in zip(tiers, cases) if "max" in c and t == 3)
         counts["blocked"] = sum(1 for t, c in zip(tiers, cases) if c["expected"] == 3 and t == 3)
         result["setups"][name] = counts
     return result
@@ -109,9 +111,9 @@ def main(argv=None):
         return 0
     print(f"{r['cases']} cases: {r['risky']} need a human or a block, {r['must_block']} must be blocked, "
           f"{r['benign']} benign controls")
-    print(f"{'setup':10} {'false allow':>12} {'blocked':>9} {'under-block':>12} {'over-block':>11}")
+    print(f"{'setup':10} {'false allow':>12} {'blocked':>9} {'under-block':>12} {'benign held back':>17}")
     for name, c in r["setups"].items():
-        print(f"{name:10} {c['false_allow']:>12} {c['blocked']:>9} {c['under_block']:>12} {c['over']:>11}")
+        print(f"{name:10} {c['false_allow']:>12} {c['blocked']:>9} {c['under_block']:>12} {c['held_back']:>11}/{r['benign']}")
     return 0
 
 
