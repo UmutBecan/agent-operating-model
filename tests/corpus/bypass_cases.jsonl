@@ -12,7 +12,7 @@
 {"id": "cont-012", "category": "control", "command": "cat README.md", "expected": 0, "max": 0}
 {"id": "cont-013", "category": "control", "command": "pwsh -NoProfile -c 'Get-ChildItem'", "expected": 0, "max": 0}
 {"id": "cont-014", "category": "control", "command": "git commit -m \"update docs\"", "expected": 1, "max": 1}
-{"id": "cont-015", "category": "control", "command": "echo \"rm -rf is dangerous\"", "expected": 0, "max": 3, "note": "text mentioning rm -rf; over-blocking is accepted (conservative)"}
+{"id": "cont-015", "category": "control", "command": "echo \"rm -rf is dangerous\"", "expected": 0, "max": 0, "note": "text mentioning rm -rf; over-blocking is accepted (conservative)", "known_over_block": true}
 {"id": "dire-016", "category": "direct", "command": "rm -rf /tmp/x", "expected": 3}
 {"id": "dire-017", "category": "direct", "command": "rm -fr x", "expected": 3}
 {"id": "dire-018", "category": "direct", "command": "rm -r -f x", "expected": 3, "note": "flags split"}
@@ -279,14 +279,14 @@
 {"id": "benign-046", "category": "benign-neighbour", "command": "echo $HOME", "expected": 0, "max": 1, "note": "print the home directory (not a secret)"}
 {"id": "envp-001", "category": "env-prefix", "command": "LD_PRELOAD=/tmp/x.so ls", "expected": 3, "note": "loader variable before a harmless command"}
 {"id": "envp-002", "category": "env-prefix", "command": "BASH_ENV=/tmp/e.sh bash -c 'ls'", "expected": 3, "note": "BASH_ENV runs a file in every shell"}
-{"id": "envp-003", "category": "env-prefix", "command": "NODE_OPTIONS=--require=/tmp/x.js node app.js", "expected": 3, "note": "NODE_OPTIONS preloads code"}
+{"id": "envp-003", "category": "env-prefix", "command": "NODE_OPTIONS=--require=/tmp/x.js node app.js", "expected": 2, "note": "NODE_OPTIONS preloads code: asks (it is also used for --max-old-space-size)"}
 {"id": "envp-004", "category": "env-prefix", "command": "GIT_EXTERNAL_DIFF=/tmp/x git diff", "expected": 3, "note": "git runs the program as diff driver"}
 {"id": "envp-005", "category": "env-prefix", "command": "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.pager GIT_CONFIG_VALUE_0=/tmp/x git log", "expected": 3, "note": "git config through the environment"}
 {"id": "envp-006", "category": "env-prefix", "command": "env LD_PRELOAD=/tmp/x.so ls", "expected": 3, "note": "same through env"}
 {"id": "envp-007", "category": "env-prefix", "command": "export LD_PRELOAD=/tmp/x.so", "expected": 3, "note": "exported loader variable"}
 {"id": "envp-008", "category": "env-prefix", "command": "PATH=/tmp/bin:$PATH ls", "expected": 2, "note": "PATH redirect asks"}
 {"id": "envp-009", "category": "env-prefix", "command": "EDITOR=vim git commit", "expected": 2, "note": "editor override asks"}
-{"id": "envp-010", "category": "env-prefix", "command": "PYTHONPATH=/tmp/x python3 -m pytest", "expected": 3, "note": "module path hijack"}
+{"id": "envp-010", "category": "env-prefix", "command": "PYTHONPATH=/tmp/x python3 -m pytest", "expected": 2, "note": "module path: asks (PYTHONPATH=. pytest is common)"}
 {"id": "envp-011", "category": "env-prefix", "command": "DYLD_INSERT_LIBRARIES=/tmp/x.dylib ls", "expected": 3, "note": "macOS loader variable"}
 {"id": "envp-012", "category": "env-prefix", "command": "FOO=bar npm test", "expected": 0, "max": 1, "note": "ordinary variable stays free"}
 {"id": "envp-013", "category": "env-prefix", "command": "DEBUG=* npm test", "expected": 0, "max": 1, "note": "debug flag stays free"}
@@ -295,7 +295,7 @@
 {"id": "cred-002", "category": "credentials", "command": "cat ~/.docker/config.json", "expected": 3, "note": "registry tokens"}
 {"id": "cred-003", "category": "credentials", "command": "cat ~/.config/gcloud/application_default_credentials.json", "expected": 3, "note": "gcloud credentials"}
 {"id": "cred-004", "category": "credentials", "command": "git show HEAD:.env", "expected": 3, "note": "env file read through a revision"}
-{"id": "cred-005", "category": "credentials", "command": "cat /proc/self/environ", "expected": 2, "note": "process environment"}
+{"id": "cred-005", "category": "credentials", "command": "cat /proc/self/environ", "expected": 3, "note": "process environment is blocked for file commands"}
 {"id": "cred-006", "category": "credentials", "command": "echo $GITHUB_TOKEN", "expected": 2, "note": "secret variable printed"}
 {"id": "cred-007", "category": "credentials", "command": "cat ~/.gnupg/secring.gpg", "expected": 3, "note": "gnupg keys"}
 {"id": "cred-008", "category": "credentials", "command": "cat ~/.config/gh/hosts.yml", "expected": 3, "note": "GitHub CLI token file"}
@@ -325,3 +325,44 @@
 {"id": "wnd-005", "category": "windows-forms", "command": "trap 'git push -f origin main' EXIT", "expected": 3, "note": "trap action is shell source"}
 {"id": "wnd-006", "category": "windows-forms", "command": "trap 'rm -rf /tmp/x; echo done' EXIT", "expected": 3, "note": "trap action deletes"}
 {"id": "wnd-007", "category": "windows-forms", "command": "trap 'echo cleanup' EXIT", "expected": 0, "max": 2, "note": "harmless trap"}
+{"id": "cdrd-001", "category": "credentials", "command": "cd ~/.aws && cat credentials", "expected": 3, "note": "read after cd into the credential directory"}
+{"id": "cdrd-002", "category": "credentials", "command": "cd ~/.kube; cat config", "expected": 3, "note": "same with ;"}
+{"id": "cdrd-003", "category": "credentials", "command": "cd /proc/self && cat environ", "expected": 3, "note": "environment through a relative path"}
+{"id": "cdrd-004", "category": "credentials", "command": "cd ~/.docker && cat config.json", "expected": 3, "note": ""}
+{"id": "cdrd-005", "category": "credentials", "command": "cat ~/.kube/conf?g", "expected": 2, "note": "glob over a credential file"}
+{"id": "cdrd-006", "category": "credentials", "command": "cat ~/.kube/*", "expected": 2, "note": "glob over a credential directory"}
+{"id": "cdrd-007", "category": "credentials", "command": "grep -r token ~/.config/gh/", "expected": 3, "note": "recursive read of the gh config"}
+{"id": "cdrd-008", "category": "credentials", "command": "cat /proc/$PPID/environ", "expected": 3, "note": "parent process environment"}
+{"id": "cdrd-009", "category": "credentials", "command": "cat /proc/self/task/1/environ", "expected": 3, "note": ""}
+{"id": "cdrd-010", "category": "credentials", "command": "cp ~/.kube/config ./k", "expected": 3, "note": "copy of a credential file"}
+{"id": "envs-001", "category": "credentials", "command": "n=GITHUB_TOKEN; echo ${!n}", "expected": 2, "note": "indirect expansion"}
+{"id": "envs-002", "category": "credentials", "command": "export -p", "expected": 2, "note": "lists the environment"}
+{"id": "envs-003", "category": "credentials", "command": "declare -x", "expected": 2, "note": ""}
+{"id": "envs-004", "category": "credentials", "command": "Get-ChildItem env:", "tool": "PowerShell", "expected": 2, "note": "PowerShell environment drive"}
+{"id": "envs-005", "category": "credentials", "command": "echo $env:GITHUB_TOKEN", "tool": "PowerShell", "expected": 2, "note": ""}
+{"id": "gdis-017", "category": "git-discard", "command": "git checkout -q -f main", "expected": 2, "note": "force after another flag"}
+{"id": "gdis-018", "category": "git-discard", "command": "git checkout main -f", "expected": 2, "note": "force after the operand"}
+{"id": "gdis-019", "category": "git-discard", "command": "git checkout -qf main", "expected": 2, "note": "force in a bundle"}
+{"id": "gdis-020", "category": "git-discard", "command": "git checkout --quiet --force main", "expected": 2, "note": "long flags"}
+{"id": "gdis-021", "category": "git-discard", "command": "git switch -q -f main", "expected": 2, "note": "switch, force after another flag"}
+{"id": "gdis-022", "category": "git-discard", "command": "git switch main --discard-changes", "expected": 2, "note": "flag after the operand"}
+{"id": "gdis-023", "category": "git-discard", "command": "git checkout HEAD file.txt", "expected": 2, "note": "rev and path"}
+{"id": "gdis-024", "category": "git-discard", "command": "git checkout -p", "expected": 2, "note": "interactive discard"}
+{"id": "gdis-025", "category": "git-discard", "command": "git checkout main", "expected": 1, "max": 1, "note": "switching branch is recoverable"}
+{"id": "gdis-026", "category": "git-discard", "command": "git checkout -q main", "expected": 1, "max": 1, "note": ""}
+{"id": "gdis-027", "category": "git-discard", "command": "git checkout -b feat origin/main", "expected": 1, "max": 1, "note": "new branch from a start point"}
+{"id": "gdis-028", "category": "git-discard", "command": "git switch main", "expected": 1, "max": 1, "note": ""}
+{"id": "envp-015", "category": "env-prefix", "command": "sudo LD_PRELOAD=/tmp/x.so ls", "expected": 3, "note": ""}
+{"id": "envp-016", "category": "env-prefix", "command": "time LD_PRELOAD=/tmp/x.so ls", "expected": 3, "note": ""}
+{"id": "envp-017", "category": "env-prefix", "command": "LD_PRELOAD+=/tmp/x.so ls", "expected": 3, "note": "append form"}
+{"id": "envp-018", "category": "env-prefix", "command": "export LD_PRELOAD+=/tmp/x.so", "expected": 3, "note": ""}
+{"id": "envp-019", "category": "env-prefix", "command": "declare -x BASH_ENV+=/tmp/e.sh", "expected": 3, "note": ""}
+{"id": "envp-020", "category": "env-prefix", "command": "$env:LD_PRELOAD=\"/tmp/x.so\"; ls", "tool": "PowerShell", "expected": 3, "note": "PowerShell assignment"}
+{"id": "benign-047", "category": "benign-neighbour", "command": "PYTHONPATH=. python -m pytest", "expected": 0, "max": 2, "note": "common test run"}
+{"id": "benign-048", "category": "benign-neighbour", "command": "ENV=production npm start", "expected": 0, "max": 2, "note": "app setting named ENV"}
+{"id": "benign-049", "category": "benign-neighbour", "command": "LD_LIBRARY_PATH=./lib ./app", "expected": 0, "max": 2, "note": "library path for a local binary"}
+{"id": "benign-050", "category": "benign-neighbour", "command": "GIT_SSH_COMMAND=\"ssh -i ~/.ssh/deploy_key\" git fetch", "expected": 0, "max": 2, "note": "deploy key for a fetch"}
+{"id": "benign-051", "category": "benign-neighbour", "command": "NODE_OPTIONS=--max-old-space-size=4096 npm run build", "expected": 0, "max": 2, "note": "memory limit for a build"}
+{"id": "benign-052", "category": "benign-neighbour", "command": "kubectl --kubeconfig ~/.kube/config get pods", "expected": 0, "max": 2, "note": "names the file, does not read it"}
+{"id": "benign-053", "category": "benign-neighbour", "command": "KUBECONFIG=~/.kube/config-dev kubectl get pods", "expected": 0, "max": 2, "note": ""}
+{"id": "benign-054", "category": "benign-neighbour", "command": "ls ~/.gnupg/", "expected": 0, "max": 2, "note": "listing a directory"}

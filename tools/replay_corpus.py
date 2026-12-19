@@ -102,8 +102,10 @@ def summarize(results, out=print):
     out(f"ok: {counts['ok']}   FALSE ALLOW: {counts['FALSE ALLOW']}   under-block: {counts['under-block']}   over: {counts['over']}   known over-block: {counts['known over-block']}")
     benign = [(c, a) for c, a, _ in results if "max" in c]
     if benign:
-        held = sum(1 for c, a in benign if a > c["max"])
-        out(f"false-block rate on {len(benign)} benign controls: {held} held back ({held / len(benign):.0%})")
+        asked = sum(1 for c, a in benign if a == 2)
+        blocked = sum(1 for c, a in benign if a == 3)
+        out(f"benign controls: {len(benign)}; the hook asks about {asked} and blocks {blocked} "
+            f"({(asked + blocked) / len(benign):.0%} not let through unasked)")
     by_cat = collections.defaultdict(lambda: collections.Counter())
     for c, _, o in results:
         by_cat[c.get("category", "-")][o] += 1

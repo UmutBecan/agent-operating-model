@@ -73,9 +73,9 @@ DEFAULT_MCP = {"default_tier": 2, "rules": {t: [] for t in range(4)},
                              "target_path", "new_path", "source", "source_path", "directory", "dir", "output",
                              "output_path", "uri", "notebook_path", "paths", "files", "file_paths",
                              "sources", "targets")}
-OPTIONAL_CHECK_IDS = ("C-env-assignment", "C-env-assignment-ask", "C-analysis-limit")
+OPTIONAL_CHECK_IDS = ("C-env-assignment", "C-env-assignment-ask", "C-analysis-limit", "C-credential-glob")
 DASHES = "\u2013\u2014\u2015\u2212"  # en dash, em dash, horizontal bar, minus sign: PowerShell reads them as "-"
-MAX_COMMAND_CHARS = 200_000  # beyond this the hook asks instead of analysing (a watchdog also bounds the time)
+MAX_COMMAND_CHARS = 100_000  # beyond this the hook asks instead of analysing (a watchdog also bounds the time)
 LEGACY_STRUCTURE = {  # what the 0.1.0 hook assumed; used only for the legacy policy format
     "shells": {"posix": ["bash", "sh", "zsh"], "powershell": ["pwsh", "powershell"], "cmd": ["cmd"]},
     "prefix_commands": {"sudo": {}, "env": {}},
@@ -351,6 +351,10 @@ COPY_LIKE = {"cp", "mv", "install", "ln", "rsync", "copy-item", "cpi", "copy", "
 DOWNLOAD_OUTPUT = {"curl": ("-o", "--output"), "wget": ("-O", "--output-document"),
                    "invoke-webrequest": ("-outfile",), "iwr": ("-outfile",),
                    "invoke-restmethod": ("-outfile",), "irm": ("-outfile",)}
+# Commands that read the files named in their arguments: the read path rules (secrets) apply to each operand.
+READERS = {"cat", "head", "tail", "less", "more", "nl", "tac", "od", "xxd", "hexdump", "strings", "base64", "grep", "egrep",
+           "fgrep", "rg", "awk", "gawk", "cut", "sort", "uniq", "wc", "diff", "cmp", "comm", "paste", "sed", "jq", "yq", "file",
+           "stat", "type", "get-content", "gc", "select-string", "sls", "cp", "mv", "scp", "rsync", "tar", "zip", "bat"}
 CD_COMMANDS = {"cd", "chdir", "pushd", "set-location", "sl", "push-location"}
 # sed writes a file with the `w` command or the `w` flag of `s`, also without -i.
 SED_WRITE = re.compile(r"(?:^|[;{}\n])\s*[wW]\s+(\S+)|/[gpIiMme0-9]*w\s+(\S+)")
@@ -478,7 +482,8 @@ def sub_bodies(s):
 
 # ---------------------------------------------------------------- classification
 
-ASSIGN = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", re.S)
+ASSIGN = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\+?=(.*)$", re.S)  # NAME=value and NAME+=value
+PS_ENV_SET = re.compile(r"\$env:([A-Za-z_]\w*)\s*\+?=|\b(?:Set-Item|si|New-Item|ni|Set-Content|sc)\s+(?:-\w+\s+)*(?:-Path\s+)?env:([A-Za-z_]\w*)", re.I)
 VAR = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
 
 
@@ -568,7 +573,7 @@ def env_assignment_tier(name, ctx):
     up = name.upper()
     if up in spec.get("block", ()) or up.startswith(tuple(spec.get("block_prefixes", ()))):
         return ctx.bump(ctx.pol["checks"].get("C-env-assignment", 3), "C-env-assignment")
-    if up in spec.get("ask", ()):
+    if up in spec.get("ask", ()) or up.startswith(tuple(spec.get("ask_prefixes", ()))):
         return ctx.bump(ctx.pol["checks"].get("C-env-assignment-ask", 2), "C-env-assignment-ask")
     return 0
 
@@ -604,10 +609,15 @@ def classify_words(words, env, ctx, depth, windows, redirects=()):
             if m:
                 env[m.group(1)] = m.group(2)
                 best = max(best, env_assignment_tier(m.group(1), ctx))
-        if all(ASSIGN.match(w) or w.startswith("-") for w in words[1:]):
-            return best
+        if any(ASSIGN.match(w) for w in words[1:]) and all(ASSIGN.match(w) or w.startswith("-") for w in words[1:]):
+            return best  # `export FOO=bar` only sets; `export -p` and `declare -x` list the environment and fall through
     # prefix commands (sudo, env, nohup, time, exec, ...): their options are skipped
     while words:
+        while words and ASSIGN.match(words[0]):  # `sudo LD_PRELOAD=x ls`, `time VAR=x cmd`
+            best = max(best, env_assignment_tier(ASSIGN.match(words[0]).group(1), ctx))
+            words = words[1:]
+        if not words:
+            break
         spec = st["prefix_commands"].get(basename(words[0]))
         if spec is None:
             break
@@ -708,6 +718,21 @@ def classify_words(words, env, ctx, depth, windows, redirects=()):
             best = max(best, ctx.bump(pol["default_tier"], "default-unknown"))
         else:
             ctx.cwd = normalize_path(_join(ctx.cwd, dest))
+    if cmd in READERS:  # reading a credential file, also after `cd` into its directory or through a glob
+        dirs = st.get("credential_dirs", [])
+        for a in args:
+            if a.startswith("--") and "=" in a:
+                a = a.split("=", 1)[1]
+            elif a.startswith("-") or not a or GREP_TEMPLATE_ENV.search(a):
+                continue
+            joined = _join(ctx.cwd, os.path.expanduser(a))
+            t, rid = _read_tier(joined, pol, None)
+            if t:
+                best = max(best, ctx.bump(t, rid))
+            elif re.search(r"[*?\[{]", a):  # a glob that may match a credential file: judged by its directory
+                head = re.split(r"[*?\[{]", a.replace("\\", "/"), 1)[0]
+                if any(d in head for d in dirs):
+                    best = max(best, ctx.bump(2, "C-credential-glob"))
     in_place = any(re.fullmatch(r"-[a-zA-Z]*i\S*", a) or a.startswith("--in-place") for a in args)
     if cmd == "sed":
         for a in args:
@@ -822,7 +847,11 @@ def classify_words(words, env, ctx, depth, windows, redirects=()):
                     if names is not None and gbase is not None:
                         names = [_join(gbase, n) for n in names]
                     best = max(best, check_members(names, directory))
-        elif sub in ("checkout", "restore", "reset", "rm", "mv"):
+        elif sub in ("checkout", "restore", "reset", "rm", "mv", "switch"):
+            if _git_discards(sub, rest, gbase if gbase is not None else ctx.cwd):
+                best = max(best, ctx.bump(2, "T2-git-discard-work"))
+            if sub == "switch":
+                rest = []  # switch takes no paths
             if any(a.startswith("--pathspec-from-file") for a in rest):
                 best = max(best, ctx.bump(pol["default_tier"], "default-unknown"))
             if "--" in rest:
@@ -899,6 +928,8 @@ def classify_text(command, ctx, depth, windows, env):
                         "C-analysis-limit")
     if depth <= 0:
         return ctx.bump(max(pol["checks"]["C-depth-exceeded"], 3 if rule_hits_tier3(command, ctx) else 0), "C-depth-exceeded")
+    for m in PS_ENV_SET.finditer(command):  # `$env:NODE_OPTIONS = "..."`, `Set-Item env:NAME`
+        best = max(best, env_assignment_tier(m.group(1) or m.group(2), ctx))
     if "$(" in command or "`" in command or "<(" in command or ">(" in command:
         best = ctx.bump(pol["checks"]["C-substitution"], "C-substitution")
     for body in sub_bodies(command):
@@ -921,6 +952,40 @@ def rule_hits_tier3(text, ctx):
         if p.search(text):
             ctx.bump(3, rid)
             return True
+    return False
+
+
+def _git_discards(sub, rest, cwd):
+    """True when `git checkout` or `git switch` can throw away uncommitted work: a force flag anywhere (also in a
+    bundle such as -qf), --patch, a path operand (`checkout -- f`, `checkout HEAD f`, `checkout src/`)."""
+    if sub not in ("checkout", "switch"):
+        return False
+    flags, operands, after = [], [], []
+    dashdash = False
+    for a in rest:
+        if dashdash:
+            after.append(a)
+        elif a == "--":
+            dashdash = True
+        elif a.startswith("-") and len(a) > 1:
+            flags.append(a)
+        else:
+            operands.append(a)
+    for f in flags:
+        if f.startswith("--"):
+            if f in ("--force", "--discard-changes", "--patch", "--force-create") or f.startswith("--force"):
+                return True
+        elif re.search(r"[fBCp]", f[1:]):  # case matters: -c and -b create a branch, -C and -B reset one
+            return True
+    if sub == "checkout":
+        if dashdash and after:
+            return True
+        creates = any(not f.startswith("--") and "b" in f[1:] for f in flags)
+        if not creates:
+            if len(operands) >= 2:
+                return True
+            if len(operands) == 1 and os.path.exists(_join(cwd, os.path.expanduser(operands[0]))):
+                return True
     return False
 
 
@@ -1274,6 +1339,13 @@ def judge(payload, pol):
 
 
 # Secrets must not reach block/ask messages or the audit chain: a hash chain makes a leaked value permanent.
+def _keep_code(m, repl):
+    """Mask a value, unless it contains command or process substitution: that is code a human must see."""
+    whole = m.group(0)
+    return whole if ("$(" in whole or "`" in whole) else m.expand(repl)
+
+
+_VALUE_KEY = (r"(?:pass(?:word|wd)?|pwd|secret|token|api[_-]?key|access[_-]?key|auth(?:orization)?|credential)")
 _REDACT = (
     (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)"), "[REDACTED:private-key]"),
     (re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})"), "[REDACTED:github-token]"),
@@ -1283,20 +1355,27 @@ _REDACT = (
     (re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"), "[REDACTED:aws-key-id]"),
     (re.compile(r"\bAIza[0-9A-Za-z_-]{30,}"), "[REDACTED:google-key]"),
     (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"), "[REDACTED:jwt]"),
-    (re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{16,}"), r"\1 [REDACTED:credential]"),
+    (re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}"), r"\1 [REDACTED:credential]"),
     (re.compile(r"(?<=://)([^/\s:@]+):[^/\s@]+(?=@)"), r"\1:[REDACTED:url-password]"),
-    (re.compile(r"(?i)((?:pass(?:word|wd)?|pwd|secret|token|api[_-]?key|access[_-]?key|auth(?:orization)?|credential)[\w-]*"
-                r"\s*[=:]\s*)(?:\"[^\"]*\"|'[^']*'|[^\s;&|]+)"), r"\1[REDACTED:value]"),
-    (re.compile(r"(?i)(--?(?:pass(?:word)?|token|secret|api-?key)\s+)\S+"), r"\1[REDACTED:value]"),
+    (re.compile(r"(?i)(\s(?:-u|--user)[=\s]+[^\s:]+:)\S+"), r"\1[REDACTED:value]"),
+    (re.compile(r"(?i)(\b(?:mysql|mysqldump|mysqladmin|mariadb)\b[^\n;&|]*?\s-p)\S+"), r"\1[REDACTED:value]"),
+    (re.compile(r"(?i)(configure\s+set\s+\S*(?:secret|token|key)\S*\s+)\S+"), r"\1[REDACTED:value]"),
+    (re.compile(r"(?i)(" + _VALUE_KEY + r"[\w-]{0,40}[\"']?\s*[=:]\s*)(?:\"[^\"]*\"|'[^']*'|[^\s;&|,}]+)"), r"\1[REDACTED:value]"),
+    (re.compile(r"(?i)(\s--?(?:pass(?:word)?|token|secret|api-?key|(?:access|secret|client|private|auth)[-_]?(?:key|secret|token))(?:=|\s+))(?!-)\S+"), r"\1[REDACTED:value]"),
 )
+_GUARDED = (_REDACT[13][0], _REDACT[14][0])  # patterns that must leave a value alone when it is code
 
 
 def redact(text):
     """Replace secret-looking values with [REDACTED:kind]. Pattern-based, so it misses what it does not know;
-    it keeps the command shape (names, flags, paths) for the human reading the log."""
-    text = str(text)
+    it keeps the command shape (names, flags, paths) for the human reading the log. Only the first 4000
+    characters are looked at: the caller shows far less, and the cap keeps the work bounded."""
+    text = str(text)[:4000]
     for rx, repl in _REDACT:
-        text = rx.sub(repl, text)
+        if rx in _GUARDED:
+            text = rx.sub(lambda m, r=repl: _keep_code(m, r), text)
+        else:
+            text = rx.sub(repl, text)
     return text
 
 
@@ -1320,6 +1399,20 @@ def decide(payload, pol, judged=None):
     return 0, None, ""
 
 
+def _budget_seconds(raw):
+    """The hook's own time budget: default 10 s, clamped to 1-25 s (the host stops a hook at 30 s and then lets the
+    call through); 0 or less turns the in-process watchdog off; anything unreadable, inf or nan means the default."""
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return 10.0
+    if value != value or value in (float("inf"), float("-inf")):
+        return 10.0
+    if value <= 0:
+        return 0.0
+    return min(max(value, 1.0), 25.0)
+
+
 def _watchdog(seconds):
     """Block (exit 2) when the analysis runs past its own budget. Claude Code stops a hook at its timeout and
     then lets the call through; ending first with exit code 2 keeps the call blocked. Works on Windows."""
@@ -1334,16 +1427,15 @@ def _watchdog(seconds):
 
 
 def main():
-    try:
-        budget = float(os.environ.get("AOM_HOOK_BUDGET_S", "10"))
-    except ValueError:
-        budget = 10.0
+    budget = _budget_seconds(os.environ.get("AOM_HOOK_BUDGET_S", "10"))
     watchdog = _watchdog(budget) if budget > 0 else None
     try:
         payload = json.load(sys.stdin)
         pol = load_policy()
         judged = judge(payload, pol)
         code, out, err = decide(payload, pol, judged)
+        if watchdog:  # the analysis is done: the audit write has its own lock timeout and must not be cut in half
+            watchdog.cancel()
         log = os.environ.get("AUDIT_LOG")
         if log and judged is not None and judged[0] >= 1:  # tier 1 allowed, 2 asked, 3 blocked: all recorded
             tier, subject, _, rule_ids = judged

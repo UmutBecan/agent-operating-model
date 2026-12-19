@@ -94,7 +94,8 @@ def run():
         counts = {"ok": 0, "false_allow": 0, "under_block": 0, "over": 0, "known_over": 0}
         for t, c in zip(tiers, cases):
             counts[outcome(t, c)] += 1
-        counts["held_back"] = counts["over"] + counts["known_over"]  # benign controls the setup stops or asks about
+        counts["held_back"] = sum(1 for t, c in zip(tiers, cases) if "max" in c and t >= 2)  # benign controls it asks about or blocks
+        counts["benign_blocked"] = sum(1 for t, c in zip(tiers, cases) if "max" in c and t == 3)
         counts["blocked"] = sum(1 for t, c in zip(tiers, cases) if c["expected"] == 3 and t == 3)
         result["setups"][name] = counts
     return result

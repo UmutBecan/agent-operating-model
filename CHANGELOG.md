@@ -9,20 +9,21 @@ Format follows Keep a Changelog; versions follow Semantic Versioning. Dates are 
 
 ## [0.5.0] - 2026-12-20
 ### Added
-- Benign-neighbour corpus: 46 controls (everyday builds and tests, commands that only quote a dangerous string, files with tricky names). `tools/replay_corpus.py` now prints a false-block rate and `tools/compare_baseline.py` prints "benign held back" per setup. Measured: 11 of 80 benign controls held back (14%), all marked `known_over_block` in the corpus with the reason; the test suite fails if a flag outlives its cause.
+- Benign-neighbour corpus: 54 controls (everyday builds and tests, commands that only quote a dangerous string, files with tricky names). `tools/replay_corpus.py` now prints a false-block rate and `tools/compare_baseline.py` prints "benign held back" per setup. Measured: of 92 benign controls the hook lets 65 through, asks about 18 and blocks 9; 12 are marked `known_over_block` in the corpus with the reason and the test suite fails if a flag outlives its cause.
 - `redact()`: provider tokens (GitHub, Anthropic, `sk-`, Slack, AWS, Google, JWT), private-key blocks, `Authorization: Bearer`, URL passwords, `password=` style assignments and `--token x` flags are masked in the block and ask messages and in the audit log entry.
-- Resource limits: a watchdog ends the hook with exit 2 after `AOM_HOOK_BUDGET_S` seconds (default 10), and a command over 200000 characters asks (`C-analysis-limit`).
-- Inline environment variables are judged: loader and startup variables block (`LD_*`, `DYLD_*`, `BASH_ENV`, `NODE_OPTIONS`, `PYTHONPATH`, `GIT_EXTERNAL_DIFF`, `GIT_CONFIG_*`, ...), path and editor variables ask, the rest stay free.
-- Credential files: kube, docker, gcloud, gh, op, gnupg, azure, terraform, vault and `gha-creds-*.json` are blocked for Read and for shell arguments; `git show HEAD:.env` is blocked; `/proc/self/environ` and `$GITHUB_TOKEN`-style expansions ask.
-- Git commands that discard work (`stash drop`, `checkout -- .`, `checkout -f`, `switch -f`, `reflog expire`, `tag -d`, `worktree remove --force`, also after `-C dir`) ask instead of running as tier 1.
+- Resource limits: a command over 100000 characters asks (`C-analysis-limit`); an in-process watchdog ends the hook with exit 2 after `AOM_HOOK_BUDGET_S` seconds (default 10, clamped to 1-25); the plugin launcher runs the hook under GNU `timeout` (`AOM_LAUNCHER_TIMEOUT_S`, default 25) where it exists. One regex call cannot be interrupted from inside the process, so the rules were also changed to avoid quadratic patterns.
+- Inline environment variables are judged, in front of a command, after `sudo`/`time`/`env`, with `+=` and as `$env:NAME=`: loader and startup variables that no everyday task needs block (`LD_PRELOAD`, `BASH_ENV`, `GIT_EXTERNAL_DIFF`, `GIT_CONFIG_*`, ...), those that are also used every day ask (`PATH`, `NODE_OPTIONS`, `PYTHONPATH`, `LD_LIBRARY_PATH`, `GIT_SSH_COMMAND`, `EDITOR`), the rest stay free.
+- Credential files: commands that read files (`cat`, `grep`, `cp`, `tar`, ...) are checked against the read path rules per operand, also after a `cd` and through a glob, so kube, docker, gcloud, gh, op, gnupg, azure, terraform, vault, `gha-creds-*.json` and `/proc/PID/environ` are blocked; a command that only names such a file asks; `git show HEAD:.env` is blocked; `$GITHUB_TOKEN`, `${!name}`, `export -p` and `Get-ChildItem env:` ask.
+- Git commands that discard work (`stash drop`, `checkout -- .`, `checkout -f`, `switch -f`, `reflog expire`, `tag -d`, `worktree remove --force`, a force flag in any position or bundle such as `-qf`, `--patch`, `checkout HEAD file`, `checkout src/`, also after `-C dir`) ask instead of running as tier 1.
 - Windows forms: `.cmd`, `.bat` and `.com` launchers are read like `.exe`; en dash, em dash and minus sign count as `-` in PowerShell flags; a `trap` action is judged as shell source.
-- Tests: `tests/test_hardening_batch1.py` (25 tests). Corpus: 94 cases added (327 in total; 0 false allows, 0 under-blocks).
+- Tests: `tests/test_hardening_batch1.py`. Corpus: 135 cases added (368 in total; 0 false allows, 0 under-blocks).
 ### Changed
 - Policy 1.4.0 (see `policy/README.md`). The three new checks are optional when a policy file is loaded, so a 1.3.0 file still loads.
 - `git switch -c` and `git checkout -b` (create a branch) stay tier 1; only `-C` and `-B` (reset a branch) ask. The rule is case-sensitive for these flags.
 ### Security
 - A leaked secret can no longer enter the hash-chained log through the command text.
-- A command that is slow to analyse can no longer outlive the host's hook timeout and be let through.
+- A command that is slow to analyse is stopped by the watchdog and, with GNU `timeout` available, by the launcher before the host's 30 s hook timeout, which would let the call through. Without `timeout` (macOS by default) a single slow regex call can still outlive the watchdog; the rules were made linear and the size cap lowered for that reason.
+- Found in the independent review of this change and fixed before release: `cd` into a credential directory followed by `cat`, globs over credential files, `/proc/$PPID/environ`, indirect expansion and `export -p`, force flags after the first argument, assignments after `sudo`/`time`, `+=`, PowerShell assignments, false tier-3 blocks of `PYTHONPATH=. pytest` and `NODE_OPTIONS=... npm run build`, quadratic regexes, budget values `inf` and `nan`, and secrets in JSON bodies, `curl -u` and `--secret-key`.
 ### Credits
 - Ideas from a read-only scan of eight public projects (see `docs/prior-art.md`); no code was copied.
 
