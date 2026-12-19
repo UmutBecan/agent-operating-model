@@ -1,0 +1,15 @@
+{
+  "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
+  "name": "agent-operating-model",
+  "displayName": "Agent Operating Model",
+  "version": "0.4.0",
+  "description": "A fail-closed PreToolUse hook that sorts every Bash, PowerShell, file and MCP call into allow, ask or block, plus skills to set up the operating model (roles, decision register, approval gates, definition of done) in a project.",
+  "author": {
+    "name": "Umut Becan",
+    "url": "https://github.com/UmutBecan"
+  },
+  "homepage": "https://github.com/UmutBecan/agent-operating-model",
+  "repository": "https://github.com/UmutBecan/agent-operating-model",
+  "license": "MIT AND CC-BY-4.0",
+  "keywords": ["security", "guardrails", "hooks", "pretooluse", "permissions", "audit", "governance", "operating-model"]
+}

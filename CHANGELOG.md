@@ -3,7 +3,24 @@
 Format follows Keep a Changelog; versions follow Semantic Versioning. Dates are Europe/Istanbul.
 
 ## [Unreleased]
+
+## [0.4.0] - 2026-12-20
 ### Added
+- **Claude Code plugin and marketplace.** `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` make the repository installable with `/plugin marketplace add UmutBecan/agent-operating-model` and `/plugin install agent-operating-model@agent-operating-model`. `hooks/hooks.json` registers the hook for the same tools as the demo settings. `claude plugin validate .` passes.
+- `hooks/run_hook.sh`: the plugin starts the hook through this launcher, which tries `python3`, `python` and `py` and blocks (exit code 2) when none is Python 3.10 or later. Without it, a missing Python would let every call through, because Claude Code blocks only on exit code 2.
+- Skills: `setup` (copy the templates, choose standard or strict permissions, check the hook), `check-command` (show how the hook judges a command and why, without running it), `decisions` (open decisions with their age).
+- `tools/explain.py`: the tier and the deciding rule ids with their rationale for a command (`--file` reads it from a file, so the guard does not judge the text as a command) or a file action; the exit code is the tier.
+- `tools/compare_baseline.py`: the bypass corpus under three setups. Measured: nothing installed 207 false allows, permission patterns only about 170 (an approximation of Claude Code's matcher), the hook 0.
+- `docs/sandbox.md`: what the hook, the built-in sandbox and a container each cover; three levels from one developer to an organisation; Windows options.
+- `docs/enterprise.md` and `examples/enterprise/managed-settings.json`: team and organisation roll-out with managed settings (plugin forced on, managed hooks only, bypass mode disabled, sandbox with managed domains), pinning a reviewed version, audit anchors, a roll-out checklist.
+- `docs/owasp-agentic-mapping.md`: coverage against the OWASP Top 10 for Agentic Applications 2026 (9 partial, 1 none; no risk is rated as covered).
+- Tests: `tests/test_plugin.py` and `tests/test_plugin_extra.py` (manifests, hook wiring with a space in the plugin path, launcher allow/ask/block, no Python and a crashing hook failing closed, skills, `explain.py`, baseline ordering, README numbers tied to the measurement, managed settings example).
+- Corpus: 4 cases added (233 in total) for the plugin launcher, hook wiring, manifest and the installed plugin cache.
+### Security
+- Policy 1.3.0: `hooks/run_hook.sh`, `hooks/hooks.json`, `.claude-plugin/` and `.claude/plugins/` are protected paths (ask). Without this, one Write to the launcher disabled the hook for every later call.
+- The launcher passes through only exit codes 0 and 2 from the hook; any other code (crash on import, signal, corrupt file) becomes a block.
+### Credits
+- Issue #1 (the hash chain forking under parallel appends) was reported by Matt Abate (@mattabate), who also suggested the lock; fixed in 0.2.0. His project [life-distributable](https://github.com/mattabate/life-distributable) (MIT) informed the "approval cannot come from the agent" and "write the trail in the same transaction as the state" ideas in `docs/prior-art.md`; no code was copied.
 - `templates/auto-mode.md`: how to write Claude Code auto mode rules (`environment`, `soft_deny`, `hard_deny`) with named targets and an explicit "unless the user approved this specific action in this conversation" clause, plus a template. Notes that `autoMode` is read only from user settings.
 - `examples/claude-code-permissions/settings.strict.json`: a deny list from the author's daily setup. Editing `.claude/settings*.json` and `.claude/hooks/**` is denied outright (the hook policy only asks), as are git commands that lose work (`clean`, `restore`, `checkout --`, `stash drop|clear`, `branch -D`, `push --force`), `gh pr merge` and `npm publish`.
 - `tests/test_strict_settings.py`: the strict example loads, keeps the hook registered and denies the self-protection paths.

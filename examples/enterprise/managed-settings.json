@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "extraKnownMarketplaces": {
+    "agent-operating-model": {
+      "source": { "source": "github", "repo": "UmutBecan/agent-operating-model" }
+    }
+  },
+  "strictKnownMarketplaces": [
+    { "source": "github", "repo": "UmutBecan/agent-operating-model" }
+  ],
+  "enabledPlugins": {
+    "agent-operating-model@agent-operating-model": true
+  },
+  "allowManagedHooksOnly": true,
+  "permissions": {
+    "disableBypassPermissionsMode": "disable",
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Bash(git push --force*)",
+      "Bash(git clean *)",
+      "Bash(git branch -D *)",
+      "Bash(npm publish *)",
+      "Edit(./.claude/hooks/**)",
+      "Edit(./.claude/settings.json)",
+      "Edit(./.claude/settings.local.json)"
+    ]
+  },
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "allowUnsandboxedCommands": false,
+    "network": {
+      "allowedDomains": ["github.com", "api.github.com"],
+      "allowManagedDomainsOnly": true
+    }
+  }
+}

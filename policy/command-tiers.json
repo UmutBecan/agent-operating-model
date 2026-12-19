@@ -1,6 +1,6 @@
 {
   "schema": "command-tiers/1",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Command tiers for the PreToolUse hook. Review changes like code: every rule has an id and a rationale, and every rule needs a test or a corpus case. Defense in depth, not a security boundary. See policy/README.md.",
   "default_tier": 2,
   "rules": [
@@ -270,8 +270,8 @@
     {
       "id": "P-hook-files",
       "kind": "protected",
-      "pattern": "(^|/)\\.claude/hooks(/|$)|(^|/)hooks/pretooluse_tiers\\.py$",
-      "rationale": "The hook and a copied policy are the enforcement itself; replacing them disables every other rule."
+      "pattern": "(^|/)\\.claude/hooks(/|$)|(^|/)hooks/(pretooluse_tiers\\.py|run_hook\\.sh|hooks\\.json)$|(^|/)\\.claude-plugin(/|$)|(^|/)\\.claude/plugins(/|$)",
+      "rationale": "The hook, its plugin launcher and wiring (hooks/run_hook.sh, hooks/hooks.json, .claude-plugin/), the installed plugin cache (~/.claude/plugins/) and a copied policy are the enforcement itself; replacing any of them disables every other rule."
     },
     {
       "id": "P-mcp-config",
