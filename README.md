@@ -95,6 +95,7 @@ flowchart LR
 | `docs/failure-log.md` | The failures that created each rule. |
 | `docs/prior-art.md` | Related projects, what this takes as an idea, what they do better. |
 | `.claude-plugin/`, `hooks/hooks.json`, `hooks/run_hook.sh`, `skills/` | The repository as a Claude Code plugin and its own marketplace. |
+| `tools/doctor.py` | "Configured" is not proof: reads every settings layer and sends six test calls through the registered hook; exits 1 when the guard is not in front of the calls. [docs/hook-setup.md](docs/hook-setup.md). |
 | `tools/explain.py`, `tools/compare_baseline.py` | Why a command gets its tier; the installed-versus-not comparison with 95% intervals. |
 | `tools/corpus_ratchet.py`, `tools/policy_diff.py`, `tools/metamorphic.py`, `tools/stats_ci.py` | Checks on the checker: the corpus and the policy may only get stricter against the base branch; rewrites that keep a command's meaning must not lower its tier; interval arithmetic. [docs/analysis-methods.md](docs/analysis-methods.md), report: [docs/corpus-report.md](docs/corpus-report.md). |
 | `docs/sandbox.md`, `docs/enterprise.md`, `examples/enterprise/` | Sandbox layers, and team or organisation roll-out with managed settings. |
