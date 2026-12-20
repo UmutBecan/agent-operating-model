@@ -8,7 +8,8 @@
     python tools/observe_report.py /path/audit.jsonl --format json > report.json
 
 The log is a hash chain (scripts/audit_chain.py). It is verified first; a broken chain is reported and nothing is summarised.
-Exit code: 0 report written, 1 the chain is broken, 2 the log or the policy file cannot be read, or an option is wrong. The tool only reads.
+Exit code: 0 report written, 1 the chain is broken, 2 the log or the policy file cannot be read or parsed, or an option is wrong. The tool changes
+no log; verifying the chain creates the sidecar lock file (LOG.lock) that scripts/audit_chain.py uses, so the log's folder must be writable.
 
 What the numbers mean. Observe mode records every judged call: tier 0 as "observed", tiers 1 to 3 as "decision". The ask rate (asks per 100 judged calls)
 needs the tier-0 entries; a log written without observe mode has none, and the report says the rate is unknown. A shadow entry is written only
@@ -61,26 +62,34 @@ def split_rules(raw):
 def parse_entries(path, since=None):
     """(decisions, shadows, errors, other): decisions are tier entries, shadows are where a candidate policy differs, errors counts shadow errors."""
     decisions, shadows, errors, other = [], [], 0, 0
+    skip = False  # a shadow entry follows the decision it belongs to: when --since drops the decision, its shadow entry goes too
     with open(path, encoding="utf-8") as f:
         for line in f:
             if not line.strip():
                 continue
             e = json.loads(line)
-            if since and str(e.get("time", "")) < since:
-                continue
+            old = bool(since) and str(e.get("time", "")) < since
             action, subject = str(e.get("action", "")), str(e.get("evidence", ""))
             m = ACTION.match(action)
             if m:
+                skip = old
+                if old:
+                    continue
                 decisions.append({"time": e.get("time", ""), "tier": int(m.group(1)), "kind": m.group(2), "policy": m.group(3), "sha": m.group(4),
                                   "rules": split_rules(m.group(5)), "subject": subject})
                 continue
+            if old:
+                continue
             m = SHADOW.match(action)
             if m:
+                if skip:
+                    continue
                 shadows.append({"time": e.get("time", ""), "from": int(m.group(1)), "to": int(m.group(2)), "policy": m.group(3), "sha": m.group(4),
                                 "rules": split_rules(m.group(5)), "subject": subject})
                 continue
             if SHADOW_ERROR.match(action):
-                errors += 1
+                if not skip:
+                    errors += 1
                 continue
             other += 1
     return decisions, shadows, errors, other
@@ -119,7 +128,8 @@ def shadow_report(shadows, errors, asks, total, has_free, top):
     moves = collections.Counter((s["from"], s["to"]) for s in shadows)
     raised = sum(n for (a, b), n in moves.items() if b > a)
     lowered = sum(n for (a, b), n in moves.items() if b < a)
-    cand_asks = asks - sum(n for (a, b), n in moves.items() if a == 2) + sum(n for (a, b), n in moves.items() if b == 2)
+    cand_asks = max(0, asks - sum(n for (a, b), n in moves.items() if a == 2) + sum(n for (a, b), n in moves.items() if b == 2))
+    versions = {(s["policy"], s["sha"]) for s in shadows}
     rows = []
     for (a, b), n in sorted(moves.items(), key=lambda kv: (-kv[1], kv[0])):
         subj = collections.Counter(hook.redact(s["subject"])[:200] for s in shadows if (s["from"], s["to"]) == (a, b))
@@ -127,7 +137,8 @@ def shadow_report(shadows, errors, asks, total, has_free, top):
         rows.append({"move": f"tier{a} -> tier{b}", "count": n, "rules": ranked(rules, 3), "samples": ranked(subj, 3)})
     return {"policies": [{"version": v, "sha256_12": h, "entries": n} for (v, h), n in collections.Counter((s["policy"], s["sha"]) for s in shadows).most_common()],
             "differing_calls": len(shadows), "errors": errors, "raised": raised, "lowered": lowered,
-            "candidate_ask_per_100_calls": round(100.0 * cand_asks / total, 1) if has_free and total else None, "moves": rows[:top]}
+            "candidate_ask_per_100_calls": round(100.0 * cand_asks / total, 1) if has_free and total and len(versions) == 1 else None,
+            "several_candidates": len(versions) > 1, "moves": rows[:top]}
 
 
 def build_report(decisions, shadows, errors, other, rationale, top):
@@ -155,8 +166,14 @@ def build_report(decisions, shadows, errors, other, rationale, top):
     }
 
 
+def md_escape(text):
+    return re.sub(r"([\\\[\]<>*_#|!])", r"\\\1", text)
+
+
 def render_text(r, md=False):
     h = (lambda t: f"## {t}") if md else (lambda t: f"{t}\n{'-' * len(t)}")
+    nm = (lambda t: f"`{t}`") if md else (lambda t: t)  # a name from the log goes in a code span in markdown, so it cannot become a link or HTML
+    why = md_escape if md else (lambda t: t)
     L = ["# Observe-mode report" if md else "Observe-mode report"]
     if not r["calls"]:
         L.append("\nNo judged calls in this log (nothing matched the policy decision format).")
@@ -184,23 +201,25 @@ def render_text(r, md=False):
             L.append("- none")
         for row in rows:
             share = f", {row['share_of_calls']}% of calls" if row["share_of_calls"] is not None else ""
-            L.append(f"- {row['rule']}: {row['count']}{share}, {row['distinct_commands']} distinct commands")
+            L.append(f"- {nm(row['rule'])}: {row['count']}{share}, {row['distinct_commands']} distinct commands")
             if row["rationale"]:
-                L.append(f"    why: {row['rationale']}")
+                L.append(f"    why: {why(row['rationale'])}")
             L += [sample(s) for s in row["samples"]]
     L += ["", h("Programs that ask most")]
-    L += [f"- {p['name']}: {p['count']}" for p in r["ask_programs"]] or ["- none"]
+    L += [f"- {nm(p['name'])}: {p['count']}" for p in r["ask_programs"]] or ["- none"]
     sh = r["shadow"]
     if sh:
         L += ["", h("Candidate policy (shadow)")]
         L.append("Candidate: " + ", ".join(f"{p['version']} ({p['sha256_12']}) x{p['entries']}" for p in sh["policies"]) if sh["policies"] else "Candidate: unknown (only errors were recorded)")
         L.append(f"- {sh['differing_calls']} calls where the candidate's tier differs: {sh['raised']} stricter, {sh['lowered']} looser")
+        if sh["several_candidates"]:
+            L.append("- SEVERAL CANDIDATE POLICIES in this log: the counts below mix them and no candidate ask rate is given; use --since to pick one")
         if sh["candidate_ask_per_100_calls"] is not None:
             L.append(f"- the candidate would ask {sh['candidate_ask_per_100_calls']} per 100 judged calls (now {r['ask_per_100_calls']}), assuming it was set for the whole period")
         if sh["errors"]:
             L.append(f"- {sh['errors']} calls where the candidate could not be loaded or judged (run tools/lint_policy.py on it)")
         for m in sh["moves"]:
-            L.append(f"- {m['move']}: {m['count']}  (candidate rules: {', '.join(x['name'] for x in m['rules'])})")
+            L.append(f"- {m['move']}: {m['count']}  (candidate rules: {', '.join(nm(x['name']) for x in m['rules'])})")
             L += [sample(s) for s in m["samples"]]
     L += ["", h("Reading this")]
     L += [f"- {t}" for t in r["hints"]]
@@ -224,9 +243,13 @@ def main(argv=None):
     if args.since and not re.fullmatch(r"\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}Z)?", args.since):
         print("--since must look like 2026-12-01 or 2026-12-01T08:00:00Z", file=sys.stderr)
         return 2
-    if args.policy and not os.path.isfile(args.policy):
-        print(f"cannot read the policy file {args.policy}", file=sys.stderr)
-        return 2
+    if args.policy:
+        try:
+            with open(args.policy, encoding="utf-8") as f:
+                json.load(f)
+        except (OSError, ValueError):
+            print(f"cannot read or parse the policy file {args.policy}", file=sys.stderr)
+            return 2
     if not os.path.isfile(args.log):  # verify() takes a lock file next to the log: a mistyped path must not leave one behind
         print(f"cannot read {args.log}: no such file", file=sys.stderr)
         return 2

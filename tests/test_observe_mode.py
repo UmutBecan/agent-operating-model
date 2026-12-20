@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -130,10 +131,25 @@ class Recording(unittest.TestCase):
         self.assertEqual(bash("some-unknown-tool --x", mode="observe", log=self.dir)[0], 2)  # tier 2: fail closed
         self.assertEqual(bash("ls", mode="observe", log=self.dir)[0], 0)  # tier 0: buffered, never blocks
 
-    def test_a_damaged_chain_blocks_as_in_enforce_mode(self):
+    def test_a_damaged_chain_blocks_tiers_1_to_3_as_before_and_never_a_tier_0_call(self):
         with open(self.log, "w", encoding="utf-8") as f:
             f.write('{"broken json\n')
-        self.assertEqual(bash("ls", mode="observe", log=self.log)[0], 2)
+        self.assertEqual(bash("ls", log=self.log), bash("ls", mode="observe", log=self.log))
+        self.assertEqual(bash("ls", mode="observe", log=self.log)[0], 0)
+        self.assertEqual(bash("git add -A", mode="observe", log=self.log)[0], 2)
+        self.assertEqual(bash("some-unknown-tool --x", mode="observe", log=self.log)[0], 2)
+
+    def test_a_call_the_log_cannot_hold_still_runs_and_leaves_no_buffer(self):
+        code, out, _ = run_hook("Bash", {"command": "echo \ud800"}, mode="observe", log=self.log)  # a lone surrogate cannot be encoded as UTF-8
+        self.assertEqual(code, 0)
+        self.assertEqual(bash("ls", mode="observe", log=self.dir)[0], 0)
+        self.assertFalse(os.path.exists(self.dir + ".pending.jsonl"), "tier 0 must not grow a pending buffer")
+
+    def test_line_separator_characters_do_not_break_the_chain(self):
+        for ch in ("\u2028", "\u2029", "\u0085"):
+            bash(f"echo a{ch}b", mode="observe", log=self.log)
+        self.assertEqual(audit_chain.verify(self.log), 0)
+        self.assertEqual(len(entries(self.log)), 3)
 
     def test_secrets_are_redacted_before_they_reach_the_log(self):
         secret = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
@@ -181,22 +197,29 @@ class Shadow(unittest.TestCase):
         errors = [a for a in self.actions() if a.startswith("shadow error (")]
         self.assertEqual(len(errors), 2, self.actions())
 
-    def test_a_slow_candidate_ends_with_the_real_decision(self):
-        script = (
-            "import sys, time\n"
-            f"sys.path.insert(0, {os.path.join(ROOT, 'hooks')!r})\n"
-            "import pretooluse_tiers as h\n"
-            "h.SHADOW_BUDGET_S = 0.3\n"
-            "h.load_policy = lambda path=None: time.sleep(5)\n"
-            "import os\n"
-            "os.environ['AOM_SHADOW_POLICY'] = 'x'\n"
-            "h._shadow({'tool_name': 'Bash', 'tool_input': {}}, (2, 'cmd', 'cmd', []), 'unused.log', 0, 'REAL-OUTPUT', '')\n"
-            "print('NOT REACHED')\n"
-        )
-        t = tempfile.mkdtemp()
-        p = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=30, cwd=t)
-        self.assertEqual(p.returncode, 0)
-        self.assertEqual(p.stdout, "REAL-OUTPUT")
+    def test_a_candidate_that_backtracks_is_killed_and_the_real_decision_is_unchanged(self):
+        evil = candidate_policy(self.dir, [{"id": "T2-evil", "tier": 2, "pattern": "^(a+)+$", "rationale": "candidate with a catastrophic pattern"}])
+        cmd = "a" * 40 + "!"
+        plain = bash(cmd, log=os.path.join(self.dir, "plain.jsonl"))
+        t0 = time.time()
+        shadowed = bash(cmd, mode="observe", log=self.log, shadow=evil)
+        self.assertEqual(shadowed, plain)
+        self.assertLess(time.time() - t0, 20)
+        self.assertIn("shadow error (Timeout)", self.actions())
+
+    def test_the_shadow_entry_is_redacted_like_the_real_one(self):
+        secret = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+        bash(f"some-unknown-tool --token {secret}", mode="observe", log=self.log, shadow=self.cand)
+        self.assertEqual(len(self.actions()), 2)
+        with open(self.log, encoding="utf-8") as f:
+            self.assertNotIn(secret, f.read())
+
+    def test_no_shadow_stage_when_the_real_entry_could_not_be_written(self):
+        t0 = time.time()
+        plain = bash("some-unknown-tool --x", log=self.dir)
+        shadowed = bash("some-unknown-tool --x", mode="observe", log=self.dir, shadow=self.cand)
+        self.assertEqual(shadowed[0], plain[0])
+        self.assertLess(time.time() - t0, 30)
 
     def test_a_blocked_call_stays_blocked_whatever_the_candidate_says(self):
         loose = candidate_policy(self.dir, [{"id": "T0-cand-rm", "tier": 0, "pattern": r"^rm -rf /$", "rationale": "candidate: allow it"}])
@@ -309,6 +332,53 @@ class Report(unittest.TestCase):
         full = observe_report.build_report(self.parsed[0], [], 3, 0, {}, 5)
         self.assertIn("3 calls where the candidate could not be loaded", observe_report.render_text(full))
 
+    def test_since_drops_the_shadow_entry_with_its_decision(self):
+        from datetime import datetime, timezone
+        log = os.path.join(self.dir, "since.jsonl")
+        at = lambda *a: datetime(*a, tzinfo=timezone.utc)
+        audit_chain.append(log, "agent", "tier2 decision (policy 1.0.0 sha256:abc) [default-unknown]", "old", now=at(2026, 1, 1, 23, 59, 59))
+        audit_chain.append(log, "agent", "shadow tier2->tier0 (policy 9.0.0 sha256:def) [R]", "old", now=at(2026, 1, 2, 0, 0, 0))
+        audit_chain.append(log, "agent", "tier2 decision (policy 1.0.0 sha256:abc) [default-unknown]", "new", now=at(2026, 1, 2, 0, 0, 1))
+        audit_chain.append(log, "agent", "shadow tier2->tier0 (policy 9.0.0 sha256:def) [R]", "new", now=at(2026, 1, 2, 0, 0, 2))
+        both = observe_report.parse_entries(log)
+        self.assertEqual((len(both[0]), len(both[1])), (2, 2))
+        late = observe_report.parse_entries(log, since="2026-01-02")
+        self.assertEqual([e["subject"] for e in late[0]], ["new"])
+        self.assertEqual([e["subject"] for e in late[1]], ["old"[:0] + "new"], "the shadow entry of the dropped decision must go with it")
+
+    def test_candidate_arithmetic_for_every_kind_of_move(self):
+        d = [{"time": "t", "tier": 0, "kind": "observed", "policy": "1", "sha": "a", "rules": [], "subject": "x"}] * 4 + \
+            [{"time": "t", "tier": 2, "kind": "decision", "policy": "1", "sha": "a", "rules": ["default-unknown"], "subject": "y"}] * 2
+        moves = [(2, 0), (0, 2), (1, 2), (3, 2), (0, 1)]
+        sh = [{"time": "t", "from": a, "to": b, "policy": "9", "sha": "b", "rules": ["R"], "subject": "z"} for a, b in moves]
+        r = observe_report.build_report(d, sh, 0, 0, {}, 5)["shadow"]
+        self.assertEqual(r["candidate_ask_per_100_calls"], round(100.0 * (2 - 1 + 3) / 6, 1))
+        self.assertEqual((r["raised"], r["lowered"]), (3, 2))
+        over = observe_report.build_report(d, [{"time": "t", "from": 2, "to": 0, "policy": "9", "sha": "b", "rules": [], "subject": "z"}] * 5, 0, 0, {}, 5)["shadow"]
+        self.assertEqual(over["candidate_ask_per_100_calls"], 0.0, "never negative")
+
+    def test_several_candidates_give_no_rate(self):
+        d = [{"time": "t", "tier": 0, "kind": "observed", "policy": "1", "sha": "a", "rules": [], "subject": "x"}]
+        sh = [{"time": "t", "from": 2, "to": 0, "policy": "9", "sha": "b", "rules": [], "subject": "z"}, {"time": "t", "from": 2, "to": 0, "policy": "8", "sha": "c", "rules": [], "subject": "z"}]
+        r = observe_report.build_report(d, sh, 0, 0, {}, 5)["shadow"]
+        self.assertTrue(r["several_candidates"])
+        self.assertIsNone(r["candidate_ask_per_100_calls"])
+        self.assertIn("SEVERAL CANDIDATE POLICIES", observe_report.render_text(observe_report.build_report(d, sh, 0, 0, {}, 5)))
+
+    def test_markdown_puts_logged_names_in_code_spans(self):
+        log = os.path.join(self.dir, "md.jsonl")
+        audit_chain.append(log, "agent", "tier2 decision (policy 1.0.0 sha256:abc) [default-unknown]", "[click](http://evil.example) <b>x</b>")
+        code, out, _ = self.run_cli("--format", "markdown", log=log)
+        self.assertEqual(code, 0)
+        self.assertIn("`[click](http://evil.example) <b>x</b>`", out)
+        self.assertNotIn("\n- [click]", out)
+
+    def test_an_unparseable_policy_file_exits_2(self):
+        bad = os.path.join(self.dir, "bad-policy.json")
+        with open(bad, "w", encoding="utf-8") as f:
+            f.write("{nope")
+        self.assertEqual(self.run_cli("--policy", bad)[0], 2)
+
     def test_program_name_ignores_assignments_and_directories(self):
         self.assertEqual(observe_report.program("FOO=1 BAR=2 /usr/bin/node x.js"), "node")
         self.assertEqual(observe_report.program("C:\\tools\\tool.exe a"), "tool.exe")
@@ -352,7 +422,7 @@ class Doctor(unittest.TestCase):
 
     def test_the_check_is_part_of_the_run(self):
         with open(os.path.join(ROOT, "tools", "doctor.py"), encoding="utf-8") as f:
-            self.assertIn('guarded("mode", check_mode, layers)', f.read())
+            self.assertIn('guarded("mode", check_mode, layers, None, plugin_root)', f.read())
 
 
 if __name__ == "__main__":

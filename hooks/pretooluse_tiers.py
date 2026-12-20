@@ -43,6 +43,7 @@ import posixpath
 import re
 import shlex
 import stat
+import subprocess
 import sys
 import tarfile
 import threading
@@ -2230,42 +2231,48 @@ def observe_enabled(environ=None):
 
 
 SHADOW_BUDGET_S = 3.0
+RECORD_LOCK_S = 2.0  # observe-mode records wait this long for the log lock, so recording never delays a call by the 15 s of a real decision
 
 
-def _shadow(payload, judged, log, code, out, err):
-    """Judge the call with the candidate policy in AOM_SHADOW_POLICY and record where its tier differs from the enforced one. It runs after the
-    real decision is final and written; nothing it does (a bad file, an error, a slow pattern) changes that decision. A timer ends the hook with
-    the real decision if this runs past SHADOW_BUDGET_S (one regex call cannot be interrupted, so lint a candidate before using it)."""
+def _shadow_child(path):
+    """`pretooluse_tiers.py --shadow-judge FILE`: judge the payload on stdin with the candidate policy and print one JSON object. Run as a child of
+    _shadow so a candidate that loops or backtracks can be killed; it never writes the log."""
+    try:
+        payload = json.load(sys.stdin)
+        cand = load_policy(path)
+        other = judge(payload, cand)
+        out = {"tier": other[0] if other else 0, "ids": [str(r) for r in (other[3] if other else [])], "version": str(cand["version"]), "sha": cand["sha256"][:12]}
+    except Exception as exc:
+        out = {"error": type(exc).__name__}
+    sys.stdout.write(json.dumps(out))
+
+
+def _shadow(payload, judged, log):
+    """Judge the call with the candidate policy in AOM_SHADOW_POLICY and record where its tier differs from the enforced one. It runs only after the
+    real decision is final and recorded, in a child process that is killed after SHADOW_BUDGET_S, so nothing the candidate does (a bad file, an
+    error, a pattern that backtracks) can change or delay the real decision beyond that budget."""
     path = os.environ.get("AOM_SHADOW_POLICY")
     if not path or judged is None:
         return
-
-    def fire():
-        if out:
-            _emit(sys.stdout, out)
-        if err:
-            _emit(sys.stderr, err + "\n")
-        os._exit(code)
-
-    timer = threading.Timer(SHADOW_BUDGET_S, fire)
-    timer.daemon = True
-    timer.start()
     action = None
     try:
-        cand = load_policy(path)
-        other = judge(payload, cand)
-        ctier = other[0] if other else 0
-        if ctier != judged[0]:
-            action = f"shadow tier{judged[0]}->tier{ctier} (policy {cand['version']} sha256:{cand['sha256'][:12]}){_ids(other[3] if other else [])}"
-    except Exception as exc:  # a broken candidate must never touch the enforced decision
+        env = {k: v for k, v in os.environ.items() if k not in ("AUDIT_LOG", "AOM_MODE", "AOM_SHADOW_POLICY")}
+        proc = subprocess.run([sys.executable, os.path.abspath(__file__), "--shadow-judge", path], input=json.dumps(payload), text=True, encoding="utf-8",
+                              capture_output=True, timeout=SHADOW_BUDGET_S, env=env)
+        res = json.loads(proc.stdout) if proc.returncode == 0 else {"error": "ChildFailed"}
+        if "error" in res:
+            action = f"shadow error ({re.sub(r'[^A-Za-z0-9_]', '', str(res['error']))[:40] or 'Error'})"
+        elif int(res["tier"]) != judged[0]:
+            action = f"shadow tier{judged[0]}->tier{int(res['tier'])} (policy {res['version']} sha256:{res['sha']}){_ids(res['ids'])}"
+    except subprocess.TimeoutExpired:
+        action = "shadow error (Timeout)"
+    except Exception as exc:
         action = f"shadow error ({type(exc).__name__})"
-    finally:
-        timer.cancel()
     if action:
         try:
             sys.path.insert(0, os.path.join(HERE, "..", "scripts"))
             import audit_chain
-            audit_chain.append(log, "agent", action, redact(judged[1])[:200])
+            audit_chain.append(log, "agent", action, redact(judged[1])[:200], timeout=RECORD_LOCK_S)
         except Exception:  # the record is lost, the call is not affected
             pass
 
@@ -2338,6 +2345,7 @@ def main():
         if watchdog:  # the analysis is done: the audit write has its own lock timeout and must not be cut in half
             _stop_watchdog(watchdog, budget)
         log = os.environ.get("AUDIT_LOG")
+        recorded = False
         if log and judged is not None and (judged[0] >= 1 or observe):  # tier 1 allowed, 2 asked, 3 blocked: all recorded; observe mode also records tier 0
             tier, subject, _, rule_ids = judged
             sys.path.insert(0, os.path.join(HERE, "..", "scripts"))
@@ -2346,13 +2354,17 @@ def main():
             action = f"tier{tier} {verb} (policy {pol['version']} sha256:{pol['sha256'][:12]}){_ids(rule_ids)}"
             subject = redact(subject)[:200]  # redact first, then cut, so a secret cannot straddle the cut
             try:
-                audit_chain.append(log, "agent", action, subject)
-            except OSError:  # lock timeout or I/O error; a damaged chain (ValueError) still fails closed
-                if tier not in (0, 1):  # tier 2 and 3 stay fail-closed
+                audit_chain.append(log, "agent", action, subject, timeout=RECORD_LOCK_S if tier == 0 else None)
+                recorded = True
+            except Exception as exc:
+                if tier == 0:  # only observe mode records tier 0, and a record that fails must never change the answer: it is dropped
+                    pass
+                elif isinstance(exc, OSError) and tier == 1:  # lock timeout or I/O error; a damaged chain (ValueError) still fails closed
+                    audit_chain.buffer_pending(log, "agent", action, subject)
+                else:  # tier 2 and 3 stay fail-closed
                     raise
-                audit_chain.buffer_pending(log, "agent", action, subject)
-        if observe:
-            _shadow(payload, judged, log, code, out, err)
+        if observe and recorded:
+            _shadow(payload, judged, log)
     except Exception as exc:  # fail closed
         if isinstance(exc, PolicyError):
             where = os.path.basename(exc.file or "")
@@ -2372,4 +2384,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) == 3 and sys.argv[1] == "--shadow-judge":
+        _shadow_child(sys.argv[2])
+    else:
+        main()

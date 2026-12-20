@@ -208,9 +208,9 @@ def _append_unlocked(path, body):
     return entry
 
 
-def append(path, who, action, evidence="", now=None):
+def append(path, who, action, evidence="", now=None, timeout=None):
     body = _body(who, action, evidence, now)
-    with _log_lock(path):
+    with _log_lock(path, LOCK_TIMEOUT if timeout is None else timeout):
         return _append_unlocked(path, body)
 
 
@@ -252,7 +252,7 @@ def verify(path):
     """Return 0 if the chain is intact, otherwise the 1-based number of the first bad line."""
     with _log_lock(path):
         with open(path, encoding="utf-8") as f:
-            lines = f.read().splitlines()
+            lines = f.read().split("\n")  # not splitlines(): U+2028, U+2029 and U+0085 are not line ends of this file
     return _first_bad_line(lines)
 
 
@@ -275,7 +275,7 @@ def head(path):
     """
     with _log_lock(path):
         with open(path, encoding="utf-8") as f:
-            lines = f.read().splitlines()
+            lines = f.read().split("\n")  # not splitlines(): U+2028, U+2029 and U+0085 are not line ends of this file
     bad = _first_bad_line(lines)
     if bad:
         raise CorruptChainError(f"chain is broken at line {bad}; not printing an anchor")
@@ -288,7 +288,7 @@ def verify_anchor(path, anchor):
     count, digest = parse_anchor(anchor) if isinstance(anchor, str) else anchor
     with _log_lock(path):
         with open(path, encoding="utf-8") as f:
-            lines = f.read().splitlines()
+            lines = f.read().split("\n")  # not splitlines(): U+2028, U+2029 and U+0085 are not line ends of this file
     bad = _first_bad_line(lines)
     if bad:
         return bad, False
@@ -306,7 +306,7 @@ def repair(path, confirm=False, now=None):
     """
     with _log_lock(path):
         with open(path, encoding="utf-8") as f:
-            lines = f.read().splitlines()
+            lines = f.read().split("\n")  # not splitlines(): U+2028, U+2029 and U+0085 are not line ends of this file
         bad = _first_bad_line(lines)
         if bad == 0:
             return "intact", 0

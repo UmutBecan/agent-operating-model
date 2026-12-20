@@ -17,7 +17,7 @@ What it does (nothing here changes a file, a setting or the audit log):
                 that cannot start, crashes or times out lets the call through).
   policy        loads the policy the hook would load and counts its rules per tier.
   mode          reports observe mode (AOM_MODE=observe with AUDIT_LOG), which only adds records, and a candidate policy in AOM_SHADOW_POLICY. Read from
-                this process's environment and from the `env` block of every settings layer it can see. Silent when AOM_MODE is unset.
+                this process's environment and from the `env` block of every settings layer it can see. Silent when neither AOM_MODE nor AOM_SHADOW_POLICY is set.
   host          runs `claude --version` (found on the PATH without the current folder; no session starts) and compares it with
                 2.1.295, the first version that honours `onFailure`. Older: a warning. Not found or unreadable: skipped. It reads the
                 `claude` on the PATH, which may not be the one your editor or IDE starts.
@@ -535,7 +535,7 @@ def load_hook_module(plugin_root):
     return mod
 
 
-def check_mode(layers, environ=None):
+def check_mode(layers, environ=None, plugin_root=ROOT):
     """Observe mode only adds records (docs/observe-mode.md): say when it is on, when the setting does nothing, and whether the candidate policy loads."""
     environ = os.environ if environ is None else environ
     sources = [("environment", environ)] + [(f"{layer} settings ({path})", as_dict(as_dict(data).get("env"))) for layer, path, data, _ in layers]
@@ -563,7 +563,7 @@ def check_mode(layers, environ=None):
             out.append(result("shadow-policy", WARN, "AOM_SHADOW_POLICY is not a file path", f"{w}: {v!r}"))
             continue
         try:
-            sys.path.insert(0, os.path.join(ROOT, "hooks"))
+            sys.path.insert(0, os.path.join(plugin_root, "hooks"))
             import pretooluse_tiers as hook
             cand = hook.load_policy(v)
             out.append(result("shadow-policy", PASS, f"The candidate policy loads (version {cand['version']})", v))
@@ -751,7 +751,7 @@ def run_doctor(project, plugin_root=ROOT, config_dir=None, managed_dir=None, tru
     out = guarded("interpreter", check_interpreter)
     out += guarded("settings", check_settings, layers, project, plugin_root)
     out += guarded("policy", check_policy, plugin_root)
-    out += guarded("mode", check_mode, layers)
+    out += guarded("mode", check_mode, layers, None, plugin_root)
     if probes:
         out += guarded("host-version", check_host)
         out += guarded("probes", check_probes, layers, project, plugin_root, trust_project)
