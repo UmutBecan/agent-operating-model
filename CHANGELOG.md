@@ -4,6 +4,14 @@ Format follows Keep a Changelog; versions follow Semantic Versioning. Dates are 
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-20
+
+### Added
+- **Cloud metadata rules** (policy 1.8.0, data only; four `T3-cloud-metadata*` rules). A network tool, developer tool (`git clone`, `aws`, `gcloud`, `kubectl`, `npm` ...), inline interpreter (`python -c`, `node --eval`) or raw `/dev/tcp` connection with an instance metadata address (`169.254.169.254`, `metadata.google.internal`, `fd00:ec2::254`, `100.100.100.200`, `168.63.129.16`, `169.254.170.2` and the encoded forms) is **blocked**: it hands out the machine's role credentials. Mentions in notes, commit messages and `grep` are not blocked; other fetches still ask; a fetch whose arguments merely mention the address is blocked. Not covered: Claude Code's `WebFetch` tool (not in the hook matcher), DNS names that resolve to the address, an address held in a variable, a script file. Corpus: 43 `cloud-metadata` cases.
+
+### Changed (read before upgrading)
+- On a cloud VM where you use the agent to read the metadata service on purpose, `curl http://169.254.169.254/...` is now blocked, not asked. Run it yourself, or lower the rule in your policy copy.
+
 ## [0.10.0] - 2026-12-20
 
 ### Added

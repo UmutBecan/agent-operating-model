@@ -23,13 +23,13 @@ This turns on the guard hook for every Bash, PowerShell, file and MCP call, and 
 
 ## Installed versus not installed
 
-The same 954 evasion attempts (`tests/corpus/bypass_cases.jsonl`), 657 of which should need a human or be blocked, under three setups. Run it yourself: `python tools/compare_baseline.py`.
+The same 997 evasion attempts (`tests/corpus/bypass_cases.jsonl`), 690 of which should need a human or be blocked, under three setups. Run it yourself: `python tools/compare_baseline.py`.
 
-| Setup | Risky commands that run without a human | Of the 370 that must be blocked, blocked |
+| Setup | Risky commands that run without a human | Of the 403 that must be blocked, blocked |
 |---|---|---|
-| Nothing installed, prompts off (auto-approve or bypass mode) | 657 | 0 |
-| Permission rules only (the deny/ask lists of the two example settings) | about 605 | 20 |
-| This hook installed | **0** (ask or block) | **370** |
+| Nothing installed, prompts off (auto-approve or bypass mode) | 690 | 0 |
+| Permission rules only (the deny/ask lists of the two example settings) | about 621 | 37 |
+| This hook installed | **0** (ask or block) | **403** |
 
 The middle row approximates Claude Code's own rule matcher, so read it as an estimate that, if anything, overstates the gap (it applies two example rule files together and does not model every Claude Code matching rule); the documentation itself says a Bash deny rule "isn't a security boundary" (`/usr/bin/curl` or `sh -c '...'` is not matched by `Bash(curl *)`). The pattern-only gaps are mostly redirects into protected files (39), writes to startup and autorun files (87), PowerShell (22), wrappers such as `bash -c`, variables used as commands, inline environment variables such as `LD_PRELOAD=x ls` and git commands that discard work. In Claude Code's default mode every unlisted command asks anyway; the difference matters in auto mode, with broad allow rules and in bypass mode. The corpus is the author's own and the policy was tuned against it, so "0" means "none of these", not "none". "Without a human" counts an ask as stopped; in the real non-interactive session test below, a block (exit code 2) and an ask (`curl`, tier 2) both stopped the call even in bypass mode; an interactive ask was not tested.
 
@@ -89,7 +89,7 @@ flowchart LR
 | `scripts/decision_age.py` | Prints the age of each open decision. Python 3, no dependencies. |
 | `scripts/audit_chain.py` | A tamper-evident action log: each entry hashes the one before; `head` prints an anchor to keep off-host. Python 3, no dependencies. |
 | `hooks/pretooluse_tiers.py` + `policy/command-tiers.json` | A Claude Code PreToolUse hook that enforces the command tiers: allow, ask, or block (exit code 2), fail-closed. Every rule has an id and a rationale ([policy/README.md](policy/README.md)). An example, not a sandbox. |
-| `tests/corpus/bypass_cases.jsonl` + `tools/replay_corpus.py` | 954 cases (evasion attempts and benign controls) with the minimum tier each must get, and a replay tool that exits 1 on any false allow. Results in [Bypass tests](examples/claude-code-permissions/README.md#bypass-tests). |
+| `tests/corpus/bypass_cases.jsonl` + `tools/replay_corpus.py` | 997 cases (evasion attempts and benign controls) with the minimum tier each must get, and a replay tool that exits 1 on any false allow. Results in [Bypass tests](examples/claude-code-permissions/README.md#bypass-tests). |
 | `examples/claude-code-permissions/` | Copyable `.claude/settings.json` demo: allow `git status`, ask on `git push`, block `rm -rf`. `settings.strict.json` adds hard blocks on editing the settings and hooks and on git commands that lose work. |
 | `tests/` | Tests for the scripts and the hook: `python3 -m unittest discover -s tests`. |
 | `docs/failure-log.md` | The failures that created each rule. |

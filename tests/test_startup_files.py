@@ -29,7 +29,7 @@ class Policy(unittest.TestCase):
         for rid, t in NEW_PATH_RULES.items():
             with self.subTest(rid=rid):
                 self.assertEqual(kinds[rid], "blocked" if t == 3 else "protected")
-        self.assertIn(raw["version"], ("1.6.0", "1.7.0"))
+        self.assertIn(raw["version"], ("1.6.0", "1.7.0", "1.8.0"))
         self.assertIn("T2-persistence-commands", [r["id"] for r in raw["rules"]])
 
     def test_the_policy_still_passes_the_strict_loader(self):
