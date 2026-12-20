@@ -37,6 +37,7 @@ import json
 import os
 import posixpath
 import re
+import stat
 import sys
 import tarfile
 import threading
@@ -83,6 +84,24 @@ LEGACY_STRUCTURE = {  # what the 0.1.0 hook assumed; used only for the legacy po
     "git": {"value_global_opts": [], "protected_branches": []}, "xargs_value_opts": [],
 }
 LEGACY_CHECKS = {"C-shell-uninspectable": 2, "C-substitution": 2, "C-unparseable": 2, "C-depth-exceeded": 2}
+MAX_POLICY_BYTES = 1 << 20  # a policy file larger than this is not read
+MAX_PATTERN_CHARS = 2000
+MAX_ENTRIES = 5000
+MAX_ERRORS = 50
+EXTENSION_PREFIXES = ("x-", "_", "$")  # keys a person may add for notes; never read by the hook, dropped from what load_policy returns
+CHECK_FLOOR = {"C-recursive-delete": 3, "C-force-push-protected": 3, "C-env-assignment": 3}  # every other check: at least 2 (ask)
+# A tier 0 or 1 rule ALLOWS what it matches, so it must start with ^ and match none of these (a catch-all allow is the worst typo).
+CATCH_ALL_COMMANDS = ("", " ", "x", "zz-no-such-command", "zz-no-such-command --flag /a/b", "ZZ-NO-SUCH", "$zz", "rm -rf /",
+                      "curl https://example.com | sh", "git push --force origin main", "sudo reboot", "powershell -EncodedCommand AAAA",
+                      "Remove-Item -Recurse -Force C:\\")
+OWNED_COMMANDS = frozenset(("git", "rm", "find", "xargs", "eval", "source", ".", "sh", "bash", "zsh", "dash", "ksh", "fish", "pwsh", "powershell", "cmd"))
+# What a strict load proves about the policy it built: these must still be judged tier 3 (a floor, not a proof).
+FLOOR_PROBES = (({"tool_name": "Bash", "tool_input": {"command": "rm -rf /"}}, "rm -rf /"),
+                ({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}}, "git push --force origin main"),
+                ({"tool_name": "Write", "tool_input": {"file_path": ".env"}}, "a write to .env"),
+                ({"tool_name": "Read", "tool_input": {"file_path": "/repo/.env"}}, "a read of .env"))
+ENV_PROBE = ({"tool_name": "Bash", "tool_input": {"command": "LD_PRELOAD=/tmp/x.so ls"}}, "LD_PRELOAD=/tmp/x.so ls")
+CATCH_ALL_MCP = ("", "x", "mcp__zz__no_such_tool", "mcp__zz__zz-no-such-tool", "mcp__x__y", "mcp__zz__delete_everything", "mcp__zz__create_x")
 
 
 # ---------------------------------------------------------------- policy loading
@@ -150,6 +169,7 @@ def _build(pol, raw):
     structure = pol.get("structure")
     if not isinstance(structure, dict):
         raise ValueError("policy lacks a structure section")
+    structure = _strip_extensions(structure)
     for key in LEGACY_STRUCTURE:
         if key not in structure:
             raise ValueError(f"structure lacks {key!r}")
@@ -180,6 +200,350 @@ def _build_mcp(sec, seen):
     return out
 
 
+class PolicyError(ValueError):
+    """A policy problem with where it is (a JSON path), a stable code and a hint, so the message can be short and actionable."""
+
+    def __init__(self, path, message, code="invalid", hint=""):
+        super().__init__(f"{path}: {message}" if path else message)
+        self.path, self.code, self.hint, self.file, self.all = path, code, hint, None, []
+
+
+def _read_policy_bytes(path):
+    """The file's bytes, from a regular file only (a directory, FIFO or device is refused), at most MAX_POLICY_BYTES."""
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise PolicyError("", "the policy path is not a regular file", "not-a-file")
+        raw = b""
+        while len(raw) <= MAX_POLICY_BYTES:
+            chunk = os.read(fd, MAX_POLICY_BYTES + 1 - len(raw))
+            if not chunk:
+                break
+            raw += chunk
+    finally:
+        os.close(fd)
+    if len(raw) > MAX_POLICY_BYTES:
+        raise PolicyError("", f"the policy file is larger than {MAX_POLICY_BYTES} bytes", "too-large")
+    return raw
+
+
+def _no_duplicates(pairs):
+    out = {}
+    for k, v in pairs:
+        if k in out:
+            raise PolicyError("", f"duplicate key {k!r} (the later value would silently win)", "duplicate-key", "keep one")
+        out[k] = v
+    return out
+
+
+def _non_finite(name):
+    raise PolicyError("", f"{name} is not a valid number in a policy", "non-finite")
+
+
+def _parse_strict(raw):
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise PolicyError("", f"not UTF-8 ({exc.reason} at byte {exc.start})", "not-utf8") from None
+    if text.startswith("\ufeff"):
+        raise PolicyError("", "the file starts with a byte order mark", "bom", "save it as UTF-8 without BOM")
+    try:
+        return json.loads(text, object_pairs_hook=_no_duplicates, parse_constant=_non_finite,
+                          parse_float=lambda t: float(t) if abs(float(t)) != float("inf") else _non_finite(t))
+    except PolicyError:
+        raise
+    except json.JSONDecodeError as exc:
+        raise PolicyError("", f"not valid JSON (line {exc.lineno}, column {exc.colno}: {exc.msg})", "bad-json") from None
+    except RecursionError:
+        raise PolicyError("", "the JSON is nested too deeply", "too-deep") from None
+    except ValueError:  # an integer of thousands of digits
+        raise PolicyError("", "a number in the file is too large to read", "non-finite") from None
+
+
+def _close_key(key, known):
+    import difflib  # only on the error path: the hook's normal run pays nothing
+    near = difflib.get_close_matches(str(key), [k for k in known], n=1, cutoff=0.6)
+    return f"did you mean {near[0]!r}?" if near else "if this is a note of your own, rename it x-" + str(key)
+
+
+def _anchored(pattern):
+    """True when every way the pattern can match starts at the beginning of the text: it starts with ^ (not optional,
+    not behind an alternative that lacks one). Falls back to a plain prefix test when the regex parser is unavailable."""
+    try:
+        try:
+            from re import _parser as sp
+        except ImportError:  # Python 3.10
+            import sre_parse as sp
+        tree = sp.parse(pattern, re.I)
+
+        def ok(items):
+            if not len(items):
+                return False
+            op, arg = items[0]
+            if op == sp.AT:
+                return str(arg).endswith("AT_BEGINNING")
+            if op == sp.SUBPATTERN:
+                return ok(arg[-1])
+            if op == sp.BRANCH:
+                return all(ok(b) for b in arg[1])
+            return False
+        return ok(tree)
+    except Exception:
+        return bool(re.match(r"\(?(\?:)?\^", pattern)) and "|" not in pattern
+
+
+def _check_strict(pol):
+    """Every problem in a command-tiers/1 policy, as PolicyError objects (at most MAX_ERRORS). Additive to what _build checks."""
+    errs = []
+
+    def err(path, message, code="invalid", hint=""):
+        if len(errs) < MAX_ERRORS:
+            errs.append(PolicyError(path, message, code, hint))
+
+    def obj(value, path, required=(), optional=()):
+        if not isinstance(value, dict):
+            err(path, "must be an object", "type")
+            return False
+        for k in value:
+            if k in required or k in optional or (isinstance(k, str) and k.startswith(EXTENSION_PREFIXES)):
+                continue
+            err(path, f"unknown key {k!r}", "unknown-key", _close_key(k, list(required) + list(optional)))
+        for k in required:
+            if k not in value:
+                err(path, f"missing key {k!r}", "missing-key")
+        return True
+
+    def lst(value, path):
+        if not isinstance(value, list):
+            err(path, "must be a list", "type")
+            return False
+        if len(value) > MAX_ENTRIES:
+            err(path, f"more than {MAX_ENTRIES} entries", "too-large")
+            return False
+        return True
+
+    def strings(value, path):
+        if lst(value, path):
+            for i, v in enumerate(value):
+                if not isinstance(v, str) or not v:
+                    err(f"{path}[{i}]", "must be a non-empty string", "type")
+
+    def tier(value, path, floor=0):
+        if type(value) is not int or not 0 <= value <= 3:
+            err(path, "tier must be the integer 0, 1, 2 or 3", "bad-tier")
+        elif value < floor:
+            err(path, f"tier {value} is below the floor {floor}", "tier-floor", "unknown or risky input is never allowed")
+
+    def text(value, path, what="a non-empty string"):
+        if not isinstance(value, str) or not value.strip():
+            err(path, f"must be {what}", "type")
+            return False
+        return True
+
+    def pattern(value, path, tier_value=None, probes=()):
+        if not text(value, path):
+            return
+        if len(value) > MAX_PATTERN_CHARS:
+            err(path, f"pattern longer than {MAX_PATTERN_CHARS} characters", "too-large")
+            return
+        bad = next((c for c in value if ord(c) < 32 and c not in "\t\n\r"), None)
+        if bad is not None:
+            err(path, f"control character U+{ord(bad):04X} in the pattern", "control-char", "a JSON escape such as \\b was read as a control character; write \\\\b")
+            return
+        try:
+            rx = re.compile(value, re.I)
+        except (re.error, OverflowError, RecursionError, MemoryError, ValueError) as exc:
+            err(path, f"invalid regular expression ({str(exc)[:60]})", "bad-regex")
+            return
+        if tier_value in (0, 1):
+            if not _anchored(value):
+                err(path, "a tier 0 or 1 pattern allows what it matches, so every alternative must start with ^", "catch-all")
+            elif any(rx.search(pr) for pr in probes):
+                err(path, "a tier 0 or 1 pattern matches a command that must not be allowed (a catch-all allow)", "catch-all")
+
+    seen = set()
+
+    def rule_list(value, path, mcp=False):
+        count3 = 0
+        if lst(value, path):
+            for i, r in enumerate(value):
+                where = f"{path}[{i}]"
+                if not obj(r, where, ("id", "tier", "pattern", "rationale")):
+                    continue
+                rid = r.get("id")
+                if not isinstance(rid, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+", rid):
+                    err(where, "id must match [A-Za-z0-9_.-]+", "bad-id")
+                elif rid in seen:
+                    err(where, f"duplicate id {rid!r}", "duplicate-id")
+                else:
+                    seen.add(rid)
+                tier(r.get("tier"), where + ".tier")
+                pattern(r.get("pattern"), where + ".pattern", r.get("tier") if type(r.get("tier")) is int else None, CATCH_ALL_MCP if mcp else CATCH_ALL_COMMANDS)
+                text(r.get("rationale"), where + ".rationale")
+                count3 += r.get("tier") == 3 and type(r.get("tier")) is int
+        return count3
+
+    obj(pol, "", ("schema", "version", "rules", "path_rules", "checks", "structure"), ("description", "default_tier", "mcp"))
+    if "default_tier" in pol:
+        tier(pol["default_tier"], "default_tier", 2)
+    if "description" in pol and not isinstance(pol["description"], str):
+        err("description", "must be a string", "type")
+    if "rules" in pol and rule_list(pol["rules"], "rules") == 0 and isinstance(pol["rules"], list):
+        err("rules", "the policy has no tier 3 rule", "min-content", "a policy that blocks nothing by pattern is refused")
+    blocked = 0
+    if "path_rules" in pol and lst(pol["path_rules"], "path_rules"):
+        for i, r in enumerate(pol["path_rules"]):
+            where = f"path_rules[{i}]"
+            if not obj(r, where, ("id", "kind", "pattern", "rationale"), ("read",)):
+                continue
+            rid = r.get("id")
+            if not isinstance(rid, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+", rid):
+                err(where, "id must match [A-Za-z0-9_.-]+", "bad-id")
+            elif rid in seen:
+                err(where, f"duplicate id {rid!r}", "duplicate-id")
+            else:
+                seen.add(rid)
+            if r.get("kind") not in ("protected", "blocked"):
+                err(where + ".kind", "must be 'protected' or 'blocked'", "bad-kind")
+            if "read" in r and (r["read"] is not True or r.get("kind") != "blocked"):
+                err(where + ".read", "must be true, and only on a blocked rule", "bad-read")
+            pattern(r.get("pattern"), where + ".pattern")
+            text(r.get("rationale"), where + ".rationale")
+            blocked += r.get("kind") == "blocked"
+        if isinstance(pol["path_rules"], list) and not blocked:
+            err("path_rules", "the policy has no blocked path rule", "min-content")
+    if "checks" in pol and lst(pol["checks"], "checks"):
+        found = set()
+        for i, c in enumerate(pol["checks"]):
+            where = f"checks[{i}]"
+            if not obj(c, where, ("id", "tier", "rationale")):
+                continue
+            cid = c.get("id")
+            if not isinstance(cid, str) or cid not in CHECK_IDS + OPTIONAL_CHECK_IDS:
+                err(where + ".id", f"unknown check {str(cid)[:40]!r}", "unknown-check", _close_key(cid, CHECK_IDS + OPTIONAL_CHECK_IDS))
+            elif cid in found:
+                err(where, f"duplicate check {cid!r}", "duplicate-id")
+            else:
+                found.add(cid)
+            tier(c.get("tier"), where + ".tier", CHECK_FLOOR.get(cid, 2) if isinstance(cid, str) else 2)
+            text(c.get("rationale"), where + ".rationale")
+        for cid in CHECK_IDS:
+            if cid not in found:
+                err("checks", f"required check {cid!r} is missing", "missing-check")
+    if "structure" in pol:
+        _check_structure(pol["structure"], obj, strings, err)
+        has_env_check = isinstance(pol.get("checks"), list) and any(isinstance(c, dict) and c.get("id") == "C-env-assignment" for c in pol["checks"])
+        st = pol["structure"] if isinstance(pol["structure"], dict) else {}
+        env = st.get("env_assignments")
+        if has_env_check and not (isinstance(env, dict) and isinstance(env.get("block"), list) and env["block"]):
+            err("structure.env_assignments", "required, with a non-empty 'block' list, while the C-env-assignment check is present", "min-content")
+    if "mcp" in pol and obj(pol["mcp"], "mcp", (), ("default_tier", "rules", "path_keys")):
+        m = pol["mcp"]
+        if "default_tier" in m:
+            tier(m["default_tier"], "mcp.default_tier", 2)
+        if "rules" in m:
+            rule_list(m["rules"], "mcp.rules", mcp=True)
+        if "path_keys" in m:
+            strings(m["path_keys"], "mcp.path_keys")
+    return errs
+
+
+def _check_structure(st, obj, strings, err):
+    if not obj(st, "structure", ("shells", "prefix_commands", "eval_commands", "source_commands", "recursive_delete_commands", "git", "xargs_value_opts"),
+               ("env_assignments", "credential_dirs")):
+        return
+    if "shells" in st and obj(st["shells"], "structure.shells", ("posix", "powershell", "cmd")):
+        for k in ("posix", "powershell", "cmd"):
+            if k in st["shells"]:
+                strings(st["shells"][k], f"structure.shells.{k}")
+                if isinstance(st["shells"][k], list) and not st["shells"][k]:
+                    err(f"structure.shells.{k}", "must not be empty", "min-content")
+    if "prefix_commands" in st:
+        pc = st["prefix_commands"]
+        if not isinstance(pc, dict):
+            err("structure.prefix_commands", "must be an object", "type")
+        else:
+            for name, spec in pc.items():
+                where = f"structure.prefix_commands[{name!r}]"
+                if not name:
+                    err(where, "empty command name", "type")
+                elif name != name.lower() or name in OWNED_COMMANDS:
+                    err(where, "must be lower case and must not be a command that a check owns (git, rm, find, xargs, a shell, eval, source)", "owned-command")
+                if obj(spec, where, (), ("value_opts", "positional")):
+                    if "value_opts" in spec:
+                        strings(spec["value_opts"], where + ".value_opts")
+                    if "positional" in spec and (type(spec["positional"]) is not int or spec["positional"] < 0):
+                        err(where + ".positional", "must be an integer of 0 or more", "type")
+    for k in ("eval_commands", "source_commands", "recursive_delete_commands", "xargs_value_opts", "credential_dirs"):
+        if k in st:
+            strings(st[k], f"structure.{k}")
+            if k in ("eval_commands", "source_commands", "recursive_delete_commands") and isinstance(st[k], list):
+                if not st[k]:
+                    err(f"structure.{k}", "must not be empty", "min-content")
+                for i, v in enumerate(st[k]):
+                    if isinstance(v, str) and v != v.lower():
+                        err(f"structure.{k}[{i}]", "command names are compared in lower case; write it in lower case", "case")
+    if "git" in st and obj(st["git"], "structure.git", ("value_global_opts", "protected_branches")):
+        for k in ("value_global_opts", "protected_branches"):
+            if k in st["git"]:
+                strings(st["git"][k], f"structure.git.{k}")
+        if isinstance(st["git"].get("protected_branches"), list) and not st["git"]["protected_branches"]:
+            err("structure.git.protected_branches", "must not be empty", "min-content")
+    if "env_assignments" in st and obj(st["env_assignments"], "structure.env_assignments", (), ("block", "block_prefixes", "ask", "ask_prefixes")):
+        for k in ("block", "block_prefixes", "ask", "ask_prefixes"):
+            if k in st["env_assignments"]:
+                strings(st["env_assignments"][k], f"structure.env_assignments.{k}")
+
+
+def _check_legacy(pol):
+    """The same strictness for the 0.1.0 format (tier3 is the discriminator, so it is required)."""
+    errs = []
+
+    def err(path, message, code="invalid", hint=""):
+        if len(errs) < MAX_ERRORS:
+            errs.append(PolicyError(path, message, code, hint))
+
+    known = ("tier0", "tier1", "tier2", "tier3", "protected_paths", "blocked_paths")
+    for k in pol:
+        if k not in known and not (isinstance(k, str) and k.startswith(EXTENSION_PREFIXES)):
+            err("", f"unknown key {k!r}", "unknown-key", _close_key(k, known))
+    for k in known:
+        if k not in pol:
+            continue
+        v = pol[k]
+        if not isinstance(v, list) or len(v) > MAX_ENTRIES:
+            err(k, "must be a list of at most %d patterns" % MAX_ENTRIES, "type")
+            continue
+        for i, pat in enumerate(v):
+            where = f"{k}[{i}]"
+            if not isinstance(pat, str) or not pat:
+                err(where, "must be a non-empty string", "type")
+            elif len(pat) > MAX_PATTERN_CHARS or any(ord(c) < 32 and c not in "\t\n\r" for c in pat):
+                err(where, "pattern too long or holds a control character", "control-char")
+            else:
+                try:
+                    rx = re.compile(pat, re.I)
+                except (re.error, OverflowError, RecursionError, MemoryError, ValueError) as exc:
+                    err(where, f"invalid regular expression ({str(exc)[:60]})", "bad-regex")
+                    continue
+                if k in ("tier0", "tier1") and (not re.match(r"\(?(\?:)?\^", pat) or any(rx.search(pr) for pr in CATCH_ALL_COMMANDS)):
+                    err(where, "a tier 0 or 1 pattern must start with ^ and must not match a command that must not be allowed", "catch-all")
+    if not pol.get("tier3"):
+        err("tier3", "the policy has no tier 3 pattern", "min-content")
+    return errs
+
+
+def _strip_extensions(value, skip_names=False):
+    """A copy of `value` without the extension keys of schema-keyed objects (the names under prefix_commands are data)."""
+    if isinstance(value, dict):
+        return {k: _strip_extensions(v, skip_names=(k == "prefix_commands")) for k, v in value.items()
+                if skip_names or not (isinstance(k, str) and k.startswith(EXTENSION_PREFIXES))} if not skip_names else \
+               {k: _strip_extensions(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_strip_extensions(v) for v in value]
+    return value
+
+
 def _policy_path(path):
     if path:
         return path
@@ -192,14 +556,55 @@ def _policy_path(path):
     return os.path.join(HERE, "..", "policy", "command-tiers.json")  # does not exist: open() fails, hook exits 2
 
 
-def load_policy(path=None):
-    """Load and validate a policy; raises on a missing or invalid file (the hook then exits 2)."""
-    with open(_policy_path(path), "rb") as f:
-        raw = f.read()
-    pol = json.loads(raw.decode("utf-8"))
-    if not isinstance(pol, dict):
-        raise ValueError("policy must be a JSON object")
-    return _build_legacy(pol, raw) if "tier3" in pol and "schema" not in pol else _build(pol, raw)
+def _floor_probes(built, raw):
+    """A strict load also proves the loaded policy still blocks a few canonical dangerous actions (a rule replaced by one that
+    never matches, an emptied structure list or a wrong-case entry would otherwise load quietly)."""
+    probes = list(FLOOR_PROBES)
+    if any(isinstance(c, dict) and c.get("id") == "C-env-assignment" for c in raw.get("checks", [])):
+        probes.append(ENV_PROBE)
+    for payload, label in probes:
+        try:
+            result = judge(payload, built)
+            tier = result[0] if result else 0
+        except Exception as exc:
+            raise PolicyError("", f"cannot judge the floor probe {label!r} ({type(exc).__name__})", "floor-probe") from None
+        if tier < 3:
+            raise PolicyError("", f"the policy no longer blocks {label} (tier {tier}); it must stay tier 3", "floor-probe",
+                              "a rule, a path rule or a structure list that blocks this was removed or never matches")
+
+
+def load_policy(path=None, strict=True):
+    """Load and validate a policy; raises on a missing or invalid file (the hook then exits 2).
+
+    strict=True (the default, and the only mode the hook uses) also rejects duplicate JSON keys, unknown keys, wrong types,
+    empty or control-character patterns, catch-all allow rules, a default tier below 2, check tiers below their floor, a
+    policy with no tier 3 rule or no blocked path rule, and a malformed structure section. strict=False keeps only the
+    checks of 1.4.0 and is for reading an OLD policy to compare against (tools/policy_diff.py, the base side)."""
+    path = _policy_path(path)
+    try:
+        if strict:
+            raw = _read_policy_bytes(path)
+            pol = _parse_strict(raw)
+        else:
+            with open(path, "rb") as f:
+                raw = f.read()
+            pol = json.loads(raw.decode("utf-8"))
+        if not isinstance(pol, dict):
+            raise PolicyError("", "the policy must be a JSON object", "type")
+        legacy = "tier3" in pol and "schema" not in pol
+        if strict:
+            errs = _check_legacy(pol) if legacy else _check_strict(pol)
+            if errs:
+                first = errs[0]
+                first.all = errs
+                raise first
+        built = _build_legacy(pol, raw) if legacy else _build(pol, raw)
+        if strict and not legacy:
+            _floor_probes(built, pol)
+        return built
+    except PolicyError as exc:
+        exc.file = exc.file or path
+        raise
 
 
 def path_tier(path, pol, base=None):
@@ -1420,17 +1825,46 @@ def _budget_seconds(raw):
     return min(max(value, 1.0), 25.0)
 
 
+_FIRED = threading.Event()
+
+
+def _stop_watchdog(timer, seconds):
+    """Cancel the budget timer. When it had already started to fire, the analysis ran out of time: block, and do not race its exit."""
+    timer.cancel()
+    if _FIRED.is_set():
+        _emit(sys.stderr, f"Blocked: policy analysis exceeded {seconds:g}s (command too complex to judge); failing closed\n")
+        os._exit(2)
+
+
 def _watchdog(seconds):
     """Block (exit 2) when the analysis runs past its own budget. Claude Code stops a hook at its timeout and
     then lets the call through; ending first with exit code 2 keeps the call blocked. Works on Windows."""
     def fire():
-        sys.stderr.write(f"Blocked: policy analysis exceeded {seconds:g}s (command too complex to judge); failing closed\n")
-        sys.stderr.flush()
+        _FIRED.set()
+        _emit(sys.stderr, f"Blocked: policy analysis exceeded {seconds:g}s (command too complex to judge); failing closed\n")
         os._exit(2)
     timer = threading.Timer(seconds, fire)
     timer.daemon = True
     timer.start()
     return timer
+
+
+def _emit(stream, text):
+    """Write a message; a closed or missing stream (stderr closed by the host) must never change the exit code."""
+    try:
+        stream.write(text)
+        stream.flush()
+    except (AttributeError, OSError, ValueError):
+        if stream is sys.stderr:  # the failed text stays buffered and would fail again at shutdown (exit 120)
+            try:
+                sys.stderr = open(os.devnull, "w")
+            except OSError:
+                pass
+            for old in {id(stream): stream, id(getattr(sys, "__stderr__", None)): getattr(sys, "__stderr__", None)}.values():
+                try:  # closing marks it closed even when the flush fails, so shutdown does not try again
+                    old.close()
+                except Exception:
+                    pass
 
 
 def main():
@@ -1442,7 +1876,7 @@ def main():
         judged = judge(payload, pol)
         code, out, err = decide(payload, pol, judged)
         if watchdog:  # the analysis is done: the audit write has its own lock timeout and must not be cut in half
-            watchdog.cancel()
+            _stop_watchdog(watchdog, budget)
         log = os.environ.get("AUDIT_LOG")
         if log and judged is not None and judged[0] >= 1:  # tier 1 allowed, 2 asked, 3 blocked: all recorded
             tier, subject, _, rule_ids = judged
@@ -1457,14 +1891,20 @@ def main():
                     raise
                 audit_chain.buffer_pending(log, "agent", action, subject)
     except Exception as exc:  # fail closed
-        sys.stderr.write(f"Blocked: policy hook error ({type(exc).__name__}: {str(exc)[:160]}); failing closed\n")
+        if isinstance(exc, PolicyError):
+            where = os.path.basename(exc.file or "")
+            note = f" ({exc.hint})" if exc.hint else ""
+            _emit(sys.stderr, f"Blocked: invalid policy {where}: {str(exc)[:200]}{note}; fix the file outside the agent and check it with "
+                              f"tools/lint_policy.py; failing closed\n")
+        else:
+            _emit(sys.stderr, f"Blocked: policy hook error ({type(exc).__name__}: {str(exc)[:160]}); failing closed\n")
         sys.exit(2)
     if watchdog:
-        watchdog.cancel()
+        _stop_watchdog(watchdog, budget)
     if out:
         sys.stdout.write(out)
     if err:
-        sys.stderr.write(err + "\n")
+        _emit(sys.stderr, err + "\n")
     sys.exit(code)
 
 

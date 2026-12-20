@@ -482,12 +482,12 @@ class Settings(Sandbox):
         self.assertEqual(doctor.check_policy(fake)["status"], doctor.PASS, "the policy is read from the plugin root that was given")
         with open(os.path.join(fake, "policy", "command-tiers.json"), encoding="utf-8") as f:
             pol = json.load(f)
-        pol["rules"] = [r for r in pol["rules"] if r.get("tier") != 3]
+        pol["rules"] = [r for r in pol["rules"] if r.get("tier") != 1]  # a policy without tier 3 rules no longer loads (strict loader)
         with open(os.path.join(fake, "policy", "command-tiers.json"), "w", encoding="utf-8") as f:
             json.dump(pol, f)
         r = doctor.check_policy(fake)
         self.assertEqual(r["status"], doctor.WARN)
-        self.assertIn("[3]", r["detail"])
+        self.assertIn("[1]", r["detail"])
         write(os.path.join(fake, "policy", "command-tiers.json"), "{ broken")
         self.assertEqual(doctor.check_policy(fake)["status"], doctor.FAIL)
         self.assertEqual(doctor.check_policy(os.path.join(self.tmp.name, "nowhere"))["status"], doctor.FAIL)

@@ -529,25 +529,21 @@ def check_policy(plugin_root=ROOT):
         hook = load_hook_module(plugin_root)
         pol = hook.load_policy()
     except Exception as exc:
-        return result("policy", FAIL, "the policy does not load", f"{type(exc).__name__}: {exc}",
-                      "The hook blocks every judged call while the policy cannot be read; restore policy/command-tiers.json.")
-    tiers = {}
-    try:
-        with open(hook._policy_path(None), encoding="utf-8") as f:
-            raw = json.load(f)
-        rules = raw.get("rules") if isinstance(raw, dict) else None
-        if rules is None and isinstance(raw, dict):  # the 0.1.0 format lists patterns per tier
-            rules = [{"tier": int(k[4:])} for k, v in raw.items() if re.fullmatch(r"tier[0-3]", k) for _ in v]
-    except (OSError, ValueError):
-        rules = []
-    for r in rules or []:
-        t = r.get("tier") if isinstance(r, dict) else None
-        tiers[t] = tiers.get(t, 0) + 1
-    detail = f"version {pol.get('version')}, sha256 {str(pol.get('sha256'))[:12]}, " + ", ".join(f"tier {t}: {n}" for t, n in sorted(tiers.items(), key=lambda x: str(x[0])))
+        more = len(getattr(exc, "all", []) or []) - 1
+        where = os.path.basename(getattr(exc, "file", "") or "")
+        detail = f"{type(exc).__name__}{' in ' + where if where else ''}: {exc}" + (f" (and {more} more problems)" if more > 0 else "")
+        return result("policy", FAIL, "the policy does not load", detail,
+                      "The hook blocks every judged call while the policy cannot be loaded. Run `python tools/lint_policy.py` for every problem at once; "
+                      "rename a note of your own to x-<name>, restore policy/command-tiers.json, or fix the entry named above.")
+    tiers = {t: len(pol["rules"].get(t, [])) for t in range(4)}
+    detail = f"{pol.get('format')} format, version {pol.get('version')}, sha256 {str(pol.get('sha256'))[:12]}, " + ", ".join(f"tier {t}: {n}" for t, n in sorted(tiers.items()))
+    if pol.get("format") == "legacy":
+        return result("policy", WARN, "the hook runs on the legacy 0.1.0 policy format", detail,
+                      "It has no MCP rules and fewer checks, and is frozen. Restore policy/command-tiers.json (the hook falls back to the legacy file when it is missing).")
     missing = [t for t in (0, 1, 2, 3) if not tiers.get(t)]
     if missing:
         return result("policy", WARN, "the policy has a tier without any rule", detail + f"; no rule for tier {missing}",
-                      "A policy without tier-3 rules blocks nothing by pattern.")
+                      "Check that this is intended; `python tools/lint_policy.py` lists it.")
     return result("policy", PASS, "the policy loads", detail)
 
 

@@ -69,13 +69,15 @@ def dynamic_diff(cases, base_tiers, head_tiers):
     return [(c["id"], b, h) for c, b, h in zip(cases, base_tiers, head_tiers) if h < b]
 
 
-def tiers_under(policy_text, cases):
-    """Classify every case under a policy given as text (written to a temp file, since the hook loads files)."""
+def tiers_under(policy_text, cases, strict=True):
+    """Classify every case under a policy given as text (written to a temp file, since the hook loads files).
+    The baseline is read with strict=False: it was valid under the loader of its own time, and a loader that got stricter
+    must not turn every later comparison into an error. The head side is always strict."""
     with tempfile.TemporaryDirectory() as d:
         path = os.path.join(d, "policy.json")
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(policy_text)
-        pol = replay_corpus.hook.load_policy(path)
+        pol = replay_corpus.hook.load_policy(path, strict=strict)
         out = []
         for c in cases:
             try:
@@ -109,7 +111,7 @@ def main(argv=None):
             head_text = f.read()
         base, head = json.loads(base_text), json.loads(head_text)
         cases = replay_corpus.load_corpus(args.corpus)
-        base_tiers, head_tiers = tiers_under(base_text, cases), tiers_under(head_text, cases)
+        base_tiers, head_tiers = tiers_under(base_text, cases, strict=False), tiers_under(head_text, cases)
     except Exception as exc:
         print(f"error: cannot compare with the baseline ({type(exc).__name__}: {exc}); failing closed", file=sys.stderr)
         return 2
