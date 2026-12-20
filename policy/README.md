@@ -34,11 +34,20 @@ This is defense in depth on top of Claude Code's own permission rules. It is not
 
 ## What it cannot do
 
+- Agent launches: the hook judges the command line of a child agent, not the child. A renamed copy of the binary, a script written first and run later, scheduled starts (`schtasks`, `at`, `cron`, `systemd-run`), `tmux`/`screen`, container, WSL and SSH hops (only the part of the command line the hook sees), `read C; $C` and a glob as the command name are not recognised as launches; they are asked about as unknown commands. A child that runs with the guard hook off is blocked only when the flag or the variable is on the same command line.
 - Variables it cannot resolve, command names produced by `$(...)`, and scripts a shell runs from a file are asked about (tier 2), not understood.
 - It reads command text. It cannot see what an allowed program does internally (`make`, `npm run build`, a script in the repository).
 - Aliases, shell functions defined in earlier calls, and files sourced from the environment are outside what one command line shows.
 - Variable resolution is linear and literal: it does not follow branches, loops, `read`, or arithmetic.
 - Paths: relative paths are resolved from the payload's `cwd` and from `cd` inside the command; globs are expanded only against files that exist when the hook runs, so a file created later in the same command is not seen. A symlink created or swapped between the decision and the command running is not seen either. Archives and patches are judged by their contents only when the file can be read when the hook runs; from a pipe or stdin they ask. A file written by a program the hook allows (a build step, a script) is not seen at all. Tools other than Bash, PowerShell, Write/Edit/MultiEdit/NotebookEdit, Read/Grep/NotebookRead and MCP tools are not judged.
+
+## Changes in 1.5.0
+
+- New checks: `C-agent-launch` (ask), `C-agent-hooks-off` (block, floor 3) and `C-agent-permissions-off` (block; may be lowered to 2). They read no policy data: the table of agents, their bypass flags and their package names lives in the hook (`AGENTS` in `hooks/pretooluse_tiers.py`), so a policy file from 1.4.0 that lacks the ids is protected with the defaults (hooks-off 3, permissions-off 3, launch 2). Add the ids to a custom policy to choose the tier and write the rationale.
+- `structure.env_assignments.block` gains `CLAUDE_CODE_SIMPLE` and `CLAUDE_CODE_SAFE_MODE` (also a code floor, together with `CLAUDE_CODE_RESTRICTED`, `AIDER_YES_ALWAYS` and `AIDER_YES`). `structure.prefix_commands.ionice.value_opts` no longer lists `-t` (it takes no value).
+- `claude --settings` is trusted only as inline JSON limited to `model`, `outputStyle`, `language` and `permissions.allow/deny/ask`; a file path always counts as hooks-off.
+- **Hook and policy ship together.** A 1.5.0 policy fails closed on a 0.6.x hook ("unknown check"); a 1.4.x policy works in the 0.7.0 hook.
+- A strict load also proves that `claude --bare -p x` is tier 3.
 
 ## Changes in 1.4.0
 

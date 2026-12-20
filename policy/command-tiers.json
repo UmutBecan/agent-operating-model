@@ -1,6 +1,6 @@
 {
   "schema": "command-tiers/1",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Command tiers for the PreToolUse hook. Review changes like code: every rule has an id and a rationale, and every rule needs a test or a corpus case. Defense in depth, not a security boundary. See policy/README.md.",
   "default_tier": 2,
   "rules": [
@@ -401,6 +401,21 @@
       "rationale": "Wrappers nested more than four deep (bash -c inside bash -c ...)."
     },
     {
+      "id": "C-agent-launch",
+      "tier": 2,
+      "rationale": "A command starts another coding agent (claude, codex, gemini, aider, qwen, copilot, cursor-agent, opencode ... directly, through npx, bunx, pnpm dlx, uvx or pipx run, through node on the agent's own script, or through ollama launch or gh copilot). The child is a separate process: this hook judges the command line only, so a human decides that it starts."
+    },
+    {
+      "id": "C-agent-hooks-off",
+      "tier": 3,
+      "rationale": "An agent is started so that it loads no hooks or only a changed set: claude --bare, --safe-mode, --restricted, --settings whose JSON or file can disable hooks or cannot be read, --setting-sources that does not name user, project and local, or CLAUDE_CODE_SIMPLE and CLAUDE_CODE_SAFE_MODE. The child then runs without this hook, so the command is blocked."
+    },
+    {
+      "id": "C-agent-permissions-off",
+      "tier": 3,
+      "rationale": "An agent is started with its approval and permission prompts off (claude --dangerously-skip-permissions or --permission-mode bypassPermissions, codex --dangerously-bypass-approvals-and-sandbox or -s danger-full-access, gemini --yolo, aider --yes-always, copilot --allow-all-tools ...). A Claude Code child still runs this hook, but it no longer asks a human; a flag that names a bypass is also blocked in front of an unknown wrapper. Lower it to 2 only where the owner accepts unattended child agents."
+    },
+    {
       "id": "C-archive-contents",
       "tier": 2,
       "rationale": "tar -x, unzip, Expand-Archive, patch, git apply or git am whose archive or patch cannot be read when the hook runs (stdin, a pipe, a missing or very large file): the files it writes are unknown, so a human decides. A readable archive or patch is judged by the paths inside it."
@@ -473,8 +488,7 @@
         "value_opts": [
           "-c",
           "-n",
-          "-p",
-          "-t"
+          "-p"
         ]
       },
       "stdbuf": {
@@ -561,7 +575,9 @@
         "GIT_CONFIG_COUNT",
         "GIT_CONFIG_PARAMETERS",
         "GIT_EXEC_PATH",
-        "CLAUDE_CONFIG_DIR"
+        "CLAUDE_CONFIG_DIR",
+        "CLAUDE_CODE_SIMPLE",
+        "CLAUDE_CODE_SAFE_MODE"
       ],
       "block_prefixes": [
         "GIT_CONFIG_KEY_",
