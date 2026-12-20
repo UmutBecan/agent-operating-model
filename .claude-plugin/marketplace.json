@@ -10,7 +10,7 @@
     {
       "name": "agent-operating-model",
       "source": "./",
-      "description": "Fail-closed PreToolUse hook (allow / ask / block, 641 measured bypass cases) plus setup, command-check and decision-register skills.",
+      "description": "Fail-closed PreToolUse hook (allow / ask / block, 954 measured bypass cases) plus setup, command-check and decision-register skills.",
       "category": "security",
       "tags": ["security", "guardrails", "hooks", "audit", "governance"]
     }
