@@ -16,6 +16,8 @@ What it does (nothing here changes a file, a setting or the audit log):
                 script that does not exist, `async`/`if`/short `timeout` on the entry, and `onFailure` (without "block" a hook
                 that cannot start, crashes or times out lets the call through).
   policy        loads the policy the hook would load and counts its rules per tier.
+  mode          reports observe mode (AOM_MODE=observe with AUDIT_LOG), which only adds records, and a candidate policy in AOM_SHADOW_POLICY. Read from
+                this process's environment and from the `env` block of every settings layer it can see. Silent when neither AOM_MODE nor AOM_SHADOW_POLICY is set.
   host          runs `claude --version` (found on the PATH without the current folder; no session starts) and compares it with
                 2.1.295, the first version that honours `onFailure`. Older: a warning. Not found or unreadable: skipped. It reads the
                 `claude` on the PATH, which may not be the one your editor or IDE starts.
@@ -533,6 +535,44 @@ def load_hook_module(plugin_root):
     return mod
 
 
+def check_mode(layers, environ=None, plugin_root=ROOT):
+    """Observe mode only adds records (docs/observe-mode.md): say when it is on, when the setting does nothing, and whether the candidate policy loads."""
+    environ = os.environ if environ is None else environ
+    sources = [("environment", environ)] + [(f"{layer} settings ({path})", as_dict(as_dict(data).get("env"))) for layer, path, data, _ in layers]
+
+    def found(name):
+        return [(where, env[name]) for where, env in sources if name in env]
+
+    mode_at, log_at, shadow_at = found("AOM_MODE"), [w for w, v in found("AUDIT_LOG") if v not in (None, "")], found("AOM_SHADOW_POLICY")
+    if not mode_at and not shadow_at:
+        return []
+    out = []
+    where = "; ".join(f"{w}: {v!r}" for w, v in mode_at + shadow_at)
+    observing = [w for w, v in mode_at if isinstance(v, str) and v.strip().lower() == "observe"]
+    if mode_at and not observing:
+        out.append(result("observe-mode", WARN, "AOM_MODE is set to a value the hook ignores", where, "The only value that changes anything is `observe`; remove the setting or fix the spelling."))
+    elif (mode_at or shadow_at) and not observing:
+        out.append(result("observe-mode", WARN, "AOM_SHADOW_POLICY is set without AOM_MODE=observe, so it does nothing", where, "Set AOM_MODE=observe and AUDIT_LOG, or remove it."))
+    elif not log_at:
+        out.append(result("observe-mode", WARN, "AOM_MODE=observe is set but AUDIT_LOG is not, so nothing is recorded", where, "Set AUDIT_LOG (docs/observe-mode.md), or remove AOM_MODE."))
+    else:
+        out.append(result("observe-mode", PASS, "Observe mode is on: every judged call is recorded; nothing is allowed, asked or blocked differently", f"{where}; log in {', '.join(log_at)}",
+                          "Summarise it with tools/observe_report.py. Layers differ: a higher settings layer or the process environment may decide otherwise."))
+    for w, v in shadow_at:
+        if not isinstance(v, str) or not v:
+            out.append(result("shadow-policy", WARN, "AOM_SHADOW_POLICY is not a file path", f"{w}: {v!r}"))
+            continue
+        try:
+            sys.path.insert(0, os.path.join(plugin_root, "hooks"))
+            import pretooluse_tiers as hook
+            cand = hook.load_policy(v)
+            out.append(result("shadow-policy", PASS, f"The candidate policy loads (version {cand['version']})", v))
+        except Exception as exc:  # PolicyError, a missing file, anything the hook would hit
+            out.append(result("shadow-policy", WARN, "The candidate policy cannot be loaded, so every call records a shadow error", f"{v}: {type(exc).__name__}: {str(exc)[:160]}",
+                              "Check it with tools/lint_policy.py --strict."))
+    return out
+
+
 def check_policy(plugin_root=ROOT):
     try:
         hook = load_hook_module(plugin_root)
@@ -711,6 +751,7 @@ def run_doctor(project, plugin_root=ROOT, config_dir=None, managed_dir=None, tru
     out = guarded("interpreter", check_interpreter)
     out += guarded("settings", check_settings, layers, project, plugin_root)
     out += guarded("policy", check_policy, plugin_root)
+    out += guarded("mode", check_mode, layers, None, plugin_root)
     if probes:
         out += guarded("host-version", check_host)
         out += guarded("probes", check_probes, layers, project, plugin_root, trust_project)

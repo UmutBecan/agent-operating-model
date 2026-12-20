@@ -4,6 +4,22 @@ Format follows Keep a Changelog; versions follow Semantic Versioning. Dates are 
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-20
+
+### Added
+- **Observe mode** (hook change, no policy change). `AOM_MODE=observe` together with `AUDIT_LOG` also records tier 0 (`tier0 observed`), so a log has a denominator. It never changes a decision: what is allowed, asked or blocked is exactly as without it. Any other value of `AOM_MODE`, or no `AUDIT_LOG`, records nothing extra. Guide: `docs/observe-mode.md`.
+- **Shadow policy**: `AOM_SHADOW_POLICY=FILE` (with observe mode on) judges every call with a candidate policy after the real decision is final and written, in a child process killed after 3 seconds, and records `shadow tierA->tierB` where the candidate's tier differs, or `shadow error (...)` when the file cannot be loaded or judged or the child times out. No shadow stage runs when the real record could not be written.
+- `tools/observe_report.py`: verifies the hash chain, then summarises a log: calls judged, asks per 100 calls, the rules and programs behind the asks and the blocks with their rationale and sample commands, mixed policy versions flagged, and what a candidate policy would change (stricter and looser calls, by move, with its ask rate); text, markdown or JSON; `--since`, `--top`, `--policy`. Command text is printed with control characters replaced. It never suggests lowering a tier.
+- `tools/doctor.py` gains a `mode` check: it reports observe mode (environment and the `env` block of every settings layer it can read), warns when `AOM_MODE` has a value that does nothing or `AUDIT_LOG` is missing, and loads the candidate policy. It says nothing when neither variable is set.
+- Tests: `tests/test_observe_mode.py` (40 tests), among them one that sends 17 calls (shell, writes to the gate's own files, MCP, unknown, secret reads, agent launch) through the hook with and without observe mode and a shadow policy and requires the same exit code, output and message every time.
+- `scripts/audit_chain.py`: `append` takes an optional lock `timeout`.
+
+### Fixed
+- `scripts/audit_chain.py` split the log with `str.splitlines()`, which also cuts at U+2028, U+2029 and U+0085. A command containing one of them (the log keeps text as it is) made `verify`, `head` and `repair` report a broken chain. It now splits at `\n` only.
+
+### Changed (read before upgrading)
+- Nothing changes unless you set `AOM_MODE=observe`; even then no decision changes (a tier-0 record that cannot be written is dropped and the call runs). The audit log gains tier-0 entries and grows faster; start a new `AUDIT_LOG` path for a pilot.
+
 ## [0.11.0] - 2026-12-20
 
 ### Added

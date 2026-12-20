@@ -11,4 +11,6 @@ Verify the settings format against the Claude Code documentation for your versio
    Better: `python tools/doctor.py --project .` reads your settings layers and sends six synthetic calls (block, ask, pass, a write to the settings file, a read of a private key, input that is not JSON) through the registered hook, and reports what a configured-but-dead hook would hide: `disableAllHooks`, `allowManagedHooksOnly`, a plugin switched off, a matcher that leaves tools out, a missing script, a broken or Store-stub `python3`, `async`/`if`/a short `timeout` on the entry, no `onFailure`. A hook from the project's own settings is not run without `--trust-project` (a cloned repository could ship a script with that name); the report then says the registered hook was not exercised.
 4. Edit `command-tiers.json` to match your commands (format and review rules: [policy/README.md](../policy/README.md)). Add a case to `tests/corpus/bypass_cases.jsonl` and a test for every rule you add, then run `python tools/replay_corpus.py --strict`.
 
+Rolling it out to a team: run a pilot in [observe mode](observe-mode.md) first and read the numbers with `tools/observe_report.py`.
+
 Fail-closed: any error inside the hook is treated as a block, because a crashed hook can otherwise let an action through.
