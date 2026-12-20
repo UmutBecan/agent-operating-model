@@ -4,6 +4,21 @@ Format follows Keep a Changelog; versions follow Semantic Versioning. Dates are 
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-20
+
+### Changed (read before upgrading)
+- **The plugin's hook entry now sets `"onFailure": "block"`** (`hooks/hooks.json`). On Claude Code 2.1.295 or later, a hook that cannot start (no `sh`, `run_hook.sh` missing or unreadable, `${CLAUDE_PLUGIN_ROOT}` empty), is stopped by the host's 30 s timeout, exits with a code other than 0 or 2, or prints invalid output is documented to block the call (the documentation describes hook entries in settings; that a plugin's hooks.json entry behaves the same is inferred). Before, the call ran unguarded. The launcher already turned the failures it could see into exit 2; this covers the ones it cannot. **A broken install now stops all judged work, including the agent's own edits, so recovery is outside the session**: `claude plugin disable agent-operating-model` in a terminal (add `--scope project` or `--scope user` to match how it was installed; for a managed install the owner of the managed settings does it), fix the cause, enable it again ([docs/enterprise.md](docs/enterprise.md)). On Claude Code older than 2.1.295 the key is not read and nothing changes; what such a version does with an unknown key in a hook entry is not documented. Claude Code 2.1.316 accepts the key (`claude plugin validate` passes), rejects any value other than `"block"` and `"continue"`, and accepts an unknown key in the entry.
+- `examples/claude-code-permissions` (the demo and `settings.strict.json`) register the Python hook directly, with no launcher, so a missing `python3` was a non-blocking error there; both entries now set `onFailure: "block"` too.
+
+### Added
+- `tools/doctor.py`: a `host-version` check runs `claude --version` (the `claude` found on the PATH without the current folder; no session starts) and compares it with 2.1.295. Older: a warning. Not found, no answer or unreadable: skipped. It runs with the probes (`--no-probes` skips it). With `--strict` a Claude Code older than 2.1.295 on the PATH now fails the run (it is a warning). A version string it cannot read with confidence (two different numbers, a pre-release) is skipped. The `on-failure` result for the plugin's own hooks.json is now a pass instead of a skip, with a note that the probes do not go through Claude Code.
+- `docs/hook-failure-modes.md`: a fail-mode matrix (who stops each failure, with and without `onFailure`; documented versus not verified) and the cost of the choice.
+- `docs/enterprise.md`: a minimum Claude Code version and a lock-out recovery step in the roll-out checklist. `docs/hook-setup.md`: the manual install says to add `onFailure`.
+- `tests/test_on_failure.py`. A step in the setup skill that names the version floor and the lock-out. The matrix notes that a plugin path with backslashes or special characters on Windows is untested.
+
+### Not verified
+- That a plugin's own hooks.json entry honours `onFailure` (the documentation covers hook entries in general). That a failing plugin hook really blocks at run time on a real Claude Code session (the documentation says so; no session was started here). That a signal-killed hook, and output that is not valid JSON, are blocked. That the hook still blocks under `--dangerously-skip-permissions` when it fails (the documentation says a `deny` does; a failing hook is inferred). What a version older than 2.1.295 does with the unknown key.
+
 ## [0.7.0] - 2026-12-20
 
 ### Added

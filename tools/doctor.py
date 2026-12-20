@@ -16,6 +16,9 @@ What it does (nothing here changes a file, a setting or the audit log):
                 script that does not exist, `async`/`if`/short `timeout` on the entry, and `onFailure` (without "block" a hook
                 that cannot start, crashes or times out lets the call through).
   policy        loads the policy the hook would load and counts its rules per tier.
+  host          runs `claude --version` (found on the PATH without the current folder; no session starts) and compares it with
+                2.1.295, the first version that honours `onFailure`. Older: a warning. Not found or unreadable: skipped. It reads the
+                `claude` on the PATH, which may not be the one your editor or IDE starts.
   probes        sends six synthetic calls to the registered hook command (or, if nothing runnable is registered, to the
                 launcher shipped next to this file) and checks the answer: a destructive command must be blocked (exit 2),
                 input that is not JSON must be blocked; a network command should ask, `git status` should pass, a write to the
@@ -30,6 +33,9 @@ script lies outside the project. Hooks in the project's own settings, and any co
 after `--trust-project`. A registered hook that was not run is a WARNING, never a pass: the probes then test the launcher
 shipped here, which says nothing about what is registered. Probes run with an empty working directory, a PATH without the
 current directory and no `AUDIT_LOG`.
+
+What the probes cannot show: they call the hook command directly, not through Claude Code, so they cannot show what the host does
+when the hook cannot start, crashes or runs past the timeout. That is what `onFailure: "block"` decides, and only the host applies it.
 
 Not covered: remote and OS-managed settings (registry, plist, server-managed) are not readable from here; whether a plugin is
 installed is seen only through `enabledPlugins` (the plugin's own hooks.json is read from --plugin-root, not from the install
@@ -67,6 +73,7 @@ FORBIDDEN = re.compile(r"[;&|`$()<>\n\r*?\[\]{}!#]")  # tested after the three k
 NESTED_REPEAT = re.compile(r"\([^()]*[*+{][^()]*\)\s*[*+{]")
 SIMPLE_MATCHER = re.compile(r"[A-Za-z0-9_\- ,|]+")
 PROBE_TIMEOUT = 30
+ONFAILURE_FROM = (2, 1, 295)  # first Claude Code version that reads `onFailure` on command hooks (hooks documentation)
 MAX_SETTINGS_BYTES = 1 << 20
 
 Target = namedtuple("Target", "label argv cwd plugin_env layer")
@@ -192,7 +199,7 @@ def check_interpreter():
     return result("interpreter", FAIL, "No Python 3.10+ that runs",
                   "; ".join(notes) or "none of python3, python, py found",
                   "Install Python 3.10 or later. Without it the launcher blocks every judged call (by design); a hook registered "
-                  "without the launcher would fail with a non-blocking error, and the call would run.")
+                  "without the launcher would fail with a non-blocking error, and the call would run (unless the entry sets onFailure: \"block\", Claude Code 2.1.295 or later).")
 
 
 def find_shell():
@@ -439,7 +446,7 @@ def check_entry(layer, matcher, entry, project, plugin_root):
         out.append(result("script-unchecked", SKIP, f"the {layer} hook's script is outside the project; not checked (untrusted settings)", r.path))
     elif not os.path.isfile(r.path):
         out.append(result("script-missing", FAIL, f"the {layer} hook's script does not exist", r.path,
-                          "A missing script is a non-blocking error: the call runs. Fix the path."))
+                          "A missing script is a non-blocking error: the call runs, unless the entry sets onFailure: \"block\" (Claude Code 2.1.295 or later). Fix the path."))
     extra = []
     if entry.get("async") is True:
         extra.append("`async: true` (the call does not wait for the answer, so the hook cannot block)")
@@ -454,7 +461,9 @@ def check_entry(layer, matcher, entry, project, plugin_root):
         out.append(result("entry-fields", WARN, f"the {layer} hook entry can stop the hook from judging a call", "; ".join(extra), "Remove the field or check the Claude Code documentation for it."))
     mode = entry.get("onFailure")
     if mode == "block":
-        out.append(result("on-failure", PASS, f"the {layer} hook sets onFailure: block"))
+        out.append(result("on-failure", PASS, f"the {layer} hook sets onFailure: block",
+                          "Claude Code 2.1.295 or later blocks the call when the hook cannot start, exits with a code other than 0 or 2, "
+                          "runs past its timeout or prints invalid JSON. The probes below do not show this: they do not go through Claude Code."))
     elif layer == "plugin":
         out.append(result("on-failure", SKIP, "the plugin's own hooks.json has no `onFailure`" if mode is None else f"the plugin's hooks.json sets onFailure: {mode!r}",
                           "A plugin hook entry is not yours to edit. To block when the hook cannot start, register the hook in your own settings with \"onFailure\": \"block\"."))
@@ -655,6 +664,37 @@ def check_probes(layers, project, plugin_root, trust_project):
     return out
 
 
+# ------------------------------------------------------------------ the host version
+def parse_version(text):
+    """The one x.y.z in `claude --version`; None when there is none, when two different ones appear (which is the version?), or for a
+    pre-release such as 2.1.295-beta (it may predate the release)."""
+    found = {m.groups() for m in re.finditer(r"(?<![\d.])(\d{1,4})\.(\d{1,4})\.(\d{1,6})(?!\d|\.\d|-[A-Za-z])", text or "")}
+    return tuple(int(x) for x in found.pop()) if len(found) == 1 else None
+
+
+def check_host():
+    """`claude --version` against the first version that honours `onFailure`. One bounded call, in an empty folder, no session."""
+    path = which("claude")
+    if not path:
+        return result("host-version", SKIP, "Claude Code was not found on the PATH", "so its version is unknown; `onFailure` needs 2.1.295 or later",
+                      "Run `claude --version` yourself (the one your editor starts may be another install).")
+    try:
+        code, out, err, timed_out = run_bounded([path, "--version"], "", child_env(empty_dir()), empty_dir(), 20)
+    except OSError as exc:
+        return result("host-version", SKIP, "`claude --version` did not run", f"{type(exc).__name__} for {path}", "Run `claude --version` yourself.")
+    version = None if timed_out or code != 0 else parse_version(out)
+    if not version:
+        return result("host-version", SKIP, "Claude Code's version could not be read", f"{path}: " + ("no answer in 20 s" if timed_out else f"exit {code}, output {out.strip()[:60]!r}"),
+                      "Run `claude --version` yourself.")
+    shown = ".".join(map(str, version))
+    if version >= ONFAILURE_FROM:
+        return result("host-version", PASS, f"Claude Code {shown} honours `onFailure`", path)
+    need = ".".join(map(str, ONFAILURE_FROM))
+    return result("host-version", WARN, f"Claude Code {shown} is older than {need}", path + ": `onFailure` is not read by this version (what an old version does with the key is not documented), "
+                  "so a hook that cannot start, crashes or runs past the timeout lets the call through, and the shipped hooks.json may not load as intended.",
+                  f"Update Claude Code to {need} or later.")
+
+
 # ------------------------------------------------------------------ driver
 def guarded(cid, fn, *args):
     try:
@@ -672,9 +712,10 @@ def run_doctor(project, plugin_root=ROOT, config_dir=None, managed_dir=None, tru
     out += guarded("settings", check_settings, layers, project, plugin_root)
     out += guarded("policy", check_policy, plugin_root)
     if probes:
+        out += guarded("host-version", check_host)
         out += guarded("probes", check_probes, layers, project, plugin_root, trust_project)
     out.append(result("not-covered", SKIP, "not covered by this check", "remote and OS-managed settings (registry, plist, server-managed); plugin installation other than via enabledPlugins; "
-                      "JavaScript regex syntax in matchers; what Claude Code does at a timeout on your version"))
+                      "JavaScript regex syntax in matchers; what Claude Code does when the hook fails or times out on your version (the probes do not go through it)"))
     return out
 
 

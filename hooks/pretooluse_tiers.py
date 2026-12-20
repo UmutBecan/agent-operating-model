@@ -2245,7 +2245,7 @@ def _stop_watchdog(timer, seconds):
 
 def _watchdog(seconds):
     """Block (exit 2) when the analysis runs past its own budget. Claude Code stops a hook at its timeout and
-    then lets the call through; ending first with exit code 2 keeps the call blocked. Works on Windows."""
+    then lets the call through (unless the entry sets onFailure "block", 2.1.295 or later); ending first with exit code 2 keeps the call blocked. Works on Windows."""
     def fire():
         _FIRED.set()
         _emit(sys.stderr, f"Blocked: policy analysis exceeded {seconds:g}s (command too complex to judge); failing closed\n")

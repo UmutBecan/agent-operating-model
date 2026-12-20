@@ -1,5 +1,5 @@
 {
-  "description": "Agent Operating Model: judge every tool call against policy/command-tiers.json; allow, ask or block (exit code 2), failing closed on any error.",
+  "description": "Agent Operating Model: judge every tool call against policy/command-tiers.json; allow, ask or block (exit code 2), failing closed on any error. onFailure \"block\" (Claude Code 2.1.295 or later) also blocks the call when the hook cannot start or is stopped by the host.",
   "hooks": {
     "PreToolUse": [
       {
@@ -8,7 +8,8 @@
           {
             "type": "command",
             "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.sh\"",
-            "timeout": 30
+            "timeout": 30,
+            "onFailure": "block"
           }
         ]
       }

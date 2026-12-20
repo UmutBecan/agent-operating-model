@@ -19,7 +19,7 @@ You do not need a framework. You need a few files the agents read every session 
 
 Or in one step (Claude Code 2.1.275 or later): `/plugin install agent-operating-model --marketplace UmutBecan/agent-operating-model`.
 
-This turns on the guard hook for every Bash, PowerShell, file and MCP call, and adds three skills: `/agent-operating-model:setup` (copy the templates into a project), `/agent-operating-model:check-command` (why a command is free, asked or blocked) and `/agent-operating-model:decisions` (open decisions with their age). Needs Python 3.10 or later; on Windows, Claude Code's Git Bash. Teams and organisations: [docs/enterprise.md](docs/enterprise.md). Sandboxing: [docs/sandbox.md](docs/sandbox.md).
+This turns on the guard hook for every Bash, PowerShell, file and MCP call, and adds three skills: `/agent-operating-model:setup` (copy the templates into a project), `/agent-operating-model:check-command` (why a command is free, asked or blocked) and `/agent-operating-model:decisions` (open decisions with their age). Needs Python 3.10 or later; on Windows, Claude Code's Git Bash. The hook entry sets `onFailure: "block"`: from Claude Code 2.1.295, Claude Code's documentation says a hook that cannot run blocks the call instead of letting it through (not yet confirmed on a live session; see [the fail-mode matrix](docs/hook-failure-modes.md)). So a broken install stops the agent's work until you fix or disable the plugin ([recovery](docs/enterprise.md)). Versions 2.1.275 to 2.1.294 install the plugin but do not read the field. Teams and organisations: [docs/enterprise.md](docs/enterprise.md). Sandboxing: [docs/sandbox.md](docs/sandbox.md).
 
 ## Installed versus not installed
 
