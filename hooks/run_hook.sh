@@ -7,6 +7,8 @@
 # Claude Code itself, which this script cannot turn into a block; so where GNU `timeout` (or `gtimeout`)
 # exists the hook runs under it with a shorter limit (AOM_LAUNCHER_TIMEOUT_S, default 25 s; the plugin's
 # timeout is 30 s), and its exit code 124 becomes a block. Without it, only the in-process watchdog applies.
+# What this script cannot cover (no `sh`, this file missing, a host timeout, the process killed) is covered by
+# "onFailure": "block" in hooks/hooks.json, which Claude Code 2.1.295 or later honours; older versions ignore it.
 # $0 may mix / and \ on Windows (a Git Bash path from Claude Code), so cut at the last of either.
 here=${0%[/\\]*}
 [ "$here" = "$0" ] && here=.

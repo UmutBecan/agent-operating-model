@@ -24,7 +24,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR/../../hooks/pretooluse_tiers.py\""
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/../../hooks/pretooluse_tiers.py\"",
+            "onFailure": "block"
           }
         ]
       }

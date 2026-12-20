@@ -377,7 +377,7 @@ class Settings(Sandbox):
         write(os.path.join(self.user, "settings.json"), settings(enabledPlugins=PLUGIN_ON))
         res = self.settings_results()
         self.assertEqual(statuses(res, "hook-registered"), [doctor.PASS])
-        self.assertEqual(statuses(res, "on-failure"), [doctor.SKIP], "not the user's to fix, so not a warning")
+        self.assertEqual(statuses(res, "on-failure"), [doctor.PASS], "the plugin's own hooks.json sets onFailure: block")
         self.assertEqual([r for r in res if r["status"] in (doctor.WARN, doctor.FAIL)], [])
 
     def test_a_narrow_matcher_names_the_tools_it_leaves_out(self):
@@ -720,7 +720,8 @@ class Probes(Sandbox):
 
 class WholeRun(Sandbox):
     def test_a_full_run_on_a_clean_state_has_no_failure(self):
-        res = doctor.run_doctor(self.project, ROOT, self.user, self.managed)
+        with mock.patch.object(doctor, "check_host", return_value=doctor.result("host-version", doctor.PASS, "fixed for the test")):
+            res = doctor.run_doctor(self.project, ROOT, self.user, self.managed)
         self.assertEqual([r["title"] for r in res if r["status"] == doctor.FAIL], [])
         self.assertEqual(doctor.exit_code(res), 0)
 
