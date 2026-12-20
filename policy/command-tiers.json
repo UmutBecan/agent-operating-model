@@ -1,6 +1,6 @@
 {
   "schema": "command-tiers/1",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Command tiers for the PreToolUse hook. Review changes like code: every rule has an id and a rationale, and every rule needs a test or a corpus case. Defense in depth, not a security boundary. See policy/README.md.",
   "default_tier": 2,
   "rules": [
@@ -225,6 +225,12 @@
       "tier": 3,
       "pattern": "(^|[\\s/\\\\\\\"'=<>:~])(\\.env(?!\\.(example|sample|template)(\\s|$))(\\.\\w+)?(?!\\w)|id_(rsa|ed25519|ecdsa|dsa)|[^\\s/\\\\\\\"'=<>:~]*\\.pem(?!\\w)|\\.aws/credentials|\\.netrc|\\.pgpass|\\.git-credentials|etc/shadow)",
       "rationale": "Any command that names a credential file (.env, SSH keys, .pem, cloud and netrc credentials, /etc/shadow) as an argument or redirect target, not only cat. Template files such as .env.example are allowed. 1.4.0: also `REV:path` (git show HEAD:.env) and a leading `~`; id_ecdsa and id_dsa join the keys."
+    },
+    {
+      "id": "T2-persistence-commands",
+      "tier": 2,
+      "pattern": "^(crontab\\s+(-e\\b|-\\s|-$|[^-\\s])|crontab\\s+-u\\s+\\S+\\s+(-e\\b|-\\s|-$|[^-\\s])|(at|batch)(?=\\s|$)(?!.*\\s-[lcdr]\\b)|schtasks(\\.exe)?\\b.*\\s/(create|change)\\b|(Register|Set|New)-(ScheduledTask|ScheduledJob)\\b|systemctl\\b.*\\s(enable|reenable|link|preset|preset-all)(\\s|$)|launchctl\\s+(load|bootstrap|enable|submit)\\b|sc(\\.exe)?\\s+(create|config)\\b|New-Service\\b|nssm\\s+install\\b|(direnv\\s+allow|mise\\s+trust|pre-commit\\s+install|lefthook\\s+install|husky\\s+(install|init)|conda\\s+init|ssh-copy-id|chsh\\b|usermod\\b.*\\s-s\\b)(\\s|$))",
+      "rationale": "Commands that make something run later or at login: crontab edit, at/batch, schtasks /create, Register-ScheduledTask, systemctl enable, launchctl load, sc create, New-Service, direnv allow, pre-commit/husky/lefthook install, conda init (edits shell startup files), ssh-copy-id (adds a key to a remote authorized_keys), chsh. A human is asked and sees the exact command. Read forms (crontab -l, systemctl status, atq, schtasks /query) are not matched."
     }
   ],
   "path_rules": [
@@ -322,6 +328,60 @@
       "read": true,
       "pattern": "(^|/)proc/[^/]+(/task/[^/]+)?/environ$",
       "rationale": "The environment of a running process, including the agent's own, holds every secret passed to it."
+    },
+    {
+      "id": "B-ssh-access",
+      "kind": "blocked",
+      "pattern": "^(~[^/]*|\\$\\{?HOME\\}?|/home/[^/]+|/root|/Users/[^/]+|/[a-z]/Users/[^/]+|[A-Za-z]:/Users/[^/]+)/\\.ssh/(authorized_keys2?|authorized_principals|rc|environment)$|(^|/)administrators_authorized_keys$",
+      "rationale": "Writing a key to authorized_keys (or the sshd-run rc and environment files) in a home directory, or the Windows administrators_authorized_keys, gives a remote login that outlives the session. Blocked, not asked: nobody approves this at the prompt in a coding task. Anchored to a home directory so a fixture such as tests/fixtures/.ssh/authorized_keys only asks (P-ssh-access-anywhere). This rule also blocks a copy that only reads such a file, and chmod or touch on it: path rules look at every path argument."
+    },
+    {
+      "id": "B-loader-and-auth",
+      "kind": "blocked",
+      "pattern": "^(/private)?/etc/(ld\\.so\\.(preload|conf)(\\.d/[^/]+)?|sudoers(\\.d/[^/]+)?|doas\\.conf|pam\\.d/[^/]+|pam\\.conf)$|^/usr/local/etc/(sudoers(\\.d/[^/]+)?|doas\\.conf)$",
+      "rationale": "ld.so.preload and ld.so.conf(.d) inject code into every program, sudoers(.d) and PAM change who may become root: no everyday agent edit, and a mistake locks the machine."
+    },
+    {
+      "id": "P-python-site",
+      "kind": "protected",
+      "pattern": "(^|/)(site|dist)-packages/([^/]+\\.pth|sitecustomize\\.py|usercustomize\\.py)$",
+      "rationale": "A .pth file, sitecustomize.py or usercustomize.py in site-packages runs code in every Python start (a .pth line that begins with import is executed). Asked, not blocked, because project virtual environments are cleaned and rebuilt by agents; pip's own writes are not affected."
+    },
+    {
+      "id": "P-shell-startup",
+      "kind": "protected",
+      "pattern": "(^|/)\\.(bashrc|bash_profile|bash_login|bash_logout|bash_aliases|profile|zshenv|zprofile|zshrc|zlogin|zlogout|kshrc|mkshrc|cshrc|tcshrc|login|logout|xinitrc|xsession|xsessionrc|xprofile|pam_environment)$|(^|/)\\.config/fish/(config\\.fish|conf\\.d/[^/]+)$|(^|/)\\.config/(plasma-workspace/(env|shutdown)|environment\\.d)/|(^|/)\\$\\{?profile\\}?(\\.\\w+)?$|(^|/)(Microsoft\\.[A-Za-z]{1,40}_)?profile\\.ps1$",
+      "rationale": "User shell and session startup files (bash, zsh, ksh, csh, fish, PowerShell profiles and $PROFILE, X session scripts, environment.d): what is written here runs in every later shell or login, outside this session. Agents do add PATH or alias lines, so a human is asked and sees the content."
+    },
+    {
+      "id": "P-autostart",
+      "kind": "protected",
+      "pattern": "(^|/)\\.config/autostart(/|$)|(^|/)\\.(config|local/share)/systemd/user(/|$)|(^|/)Library/(LaunchAgents|LaunchDaemons|StartupItems)(/|$)|(^|/)Start Menu/Programs/Start-?up(/|$)|(^|/)System32/(Tasks|GroupPolicy/(User|Machine)/Scripts)(/|$)|(^|/)([A-Za-z]:|[a-z]|mnt/[a-z])/Windows/Tasks(/|$)",
+      "rationale": "Jobs that start at login or boot: XDG autostart, systemd user units, launchd agents and daemons, the Windows Startup folders, Task Scheduler files and group-policy logon scripts."
+    },
+    {
+      "id": "P-system-autorun",
+      "kind": "protected",
+      "pattern": "^(/private)?/etc/(crontab$|anacrontab$|cron\\.[^/]+/|rc\\.local$|rc\\.d/|rc[0-6S]\\.d/|init\\.d/|init/|local\\.d/|profile(\\.d/|$)|bash\\.bashrc$|bashrc$|csh\\.(cshrc|login|logout)$|environment$|environment\\.d/|zshenv$|zprofile$|zshrc$|zsh/|fish/|kshrc$|systemd/|xdg/autostart/|udev/rules\\.d/|NetworkManager/dispatcher\\.d/|network/if-[a-z-]+\\.d/|polkit-1/|update-motd\\.d/|apt/apt\\.conf\\.d/|modules-load\\.d/|modprobe\\.d/|X11/(Xsession\\.d/|xinit/)|ssh/(sshd_config|sshrc)|periodic/)|^/var/spool/(cron|at|anacron)/|^/(usr/(local/)?)?lib/systemd/|^/run/systemd/|(^|/)ProgramData/ssh/(sshd_config|ssh_config)$",
+      "rationale": "System-wide startup, scheduler, profile and service files (/etc/cron*, rc.local, init.d, systemd units, /etc/profile*, bash.bashrc, environment, udev, NetworkManager dispatcher, apt hooks, sshd_config, the cron and at spools, system launchd): they run as root or for every user."
+    },
+    {
+      "id": "P-ssh-config",
+      "kind": "protected",
+      "pattern": "(^|/)\\.ssh(/|$)(config(\\.d/[^/]+)?)?$|^/etc/ssh/ssh_config(\\.d/[^/]+)?$",
+      "rationale": "ssh_config runs commands (ProxyCommand, LocalCommand, Match exec) each time a connection is made. Asked. The .ssh directory itself is included, so replacing the whole tree (cp -r, mv, ln -s) also asks."
+    },
+    {
+      "id": "P-devtool-autorun",
+      "kind": "protected",
+      "pattern": "(^|/)\\.vscode/tasks\\.json$|(^|/)\\.devcontainer/([^/]+/)?devcontainer\\.json$|(^|/)\\.devcontainer\\.json$|(^|/)\\.envrc$|(^|/)\\.direnvrc$|(^|/)\\.config/direnv/",
+      "rationale": "Project files that run code when a folder is opened or entered: .vscode/tasks.json (runOn folderOpen), devcontainer.json (postCreateCommand and others), .envrc and direnv config. Editing them is ordinary development, so a human is asked; the reason is that the next person to open the folder runs the result."
+    },
+    {
+      "id": "P-ssh-access-anywhere",
+      "kind": "protected",
+      "pattern": "(^|/)authorized_(keys2?|principals)$|(^|/)\\.ssh/(rc|environment)$",
+      "rationale": "The same files as B-ssh-access, outside a home directory or reached through a variable ($SSHDIR/authorized_keys): a test fixture, a backup, an image build. Asked."
     }
   ],
   "checks": [
