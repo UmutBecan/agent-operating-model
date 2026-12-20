@@ -30,6 +30,8 @@ jobs:
       - run: python -m unittest discover -s tests
       - run: python tools/replay_corpus.py --strict
       - run: python tools/metamorphic.py
+      # Liveness probe on every OS: the shipped launcher must block, ask and pass as expected (exit 1 on a failed probe).
+      - run: python tools/doctor.py
       # Pull requests only: the corpus and the policy may not get weaker than the base branch. Fails closed when the base cannot be read.
       - name: Corpus ratchet and policy diff
         if: github.event_name == 'pull_request' && matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
