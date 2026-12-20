@@ -32,6 +32,8 @@ jobs:
       - run: python tools/metamorphic.py
       # Liveness probe on every OS: the shipped launcher must block, ask and pass as expected (exit 1 on a failed probe).
       - run: python tools/doctor.py
+      - run: python tools/lint_policy.py --strict policy/command-tiers.json
+      - run: python tools/lint_policy.py hooks/policy.json
       # Pull requests only: the corpus and the policy may not get weaker than the base branch. Fails closed when the base cannot be read.
       - name: Corpus ratchet and policy diff
         if: github.event_name == 'pull_request' && matrix.os == 'ubuntu-latest' && matrix.python == '3.12'

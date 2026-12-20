@@ -65,7 +65,8 @@ def main(argv=None):
             ti = {"command": args.command}
         judged = hook.judge({"tool_name": args.tool, "tool_input": ti}, pol)
     except Exception as exc:  # the hook fails closed on the same error
-        print(f"cannot judge ({type(exc).__name__}: {exc}); the hook would block this call")
+        hint = f" in {os.path.basename(exc.file)}" if getattr(exc, "file", None) else ""
+        print(f"cannot judge ({type(exc).__name__}{hint}: {exc}); the hook would block this call. Check the policy with tools/lint_policy.py")
         return 4
     if judged is None:
         print(f"tool {args.tool!r} is not judged by the hook; Claude Code's own permissions apply")
