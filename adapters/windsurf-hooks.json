@@ -1,0 +1,8 @@
+{
+  "hooks": {
+    "pre_run_command": [ { "command": "sh /ABSOLUTE/PATH/TO/agent-operating-model/hooks/run_hook.sh --shell windsurf", "show_output": true } ],
+    "pre_write_code": [ { "command": "sh /ABSOLUTE/PATH/TO/agent-operating-model/hooks/run_hook.sh --shell windsurf", "show_output": true } ],
+    "pre_read_code": [ { "command": "sh /ABSOLUTE/PATH/TO/agent-operating-model/hooks/run_hook.sh --shell windsurf", "show_output": true } ],
+    "pre_mcp_tool_use": [ { "command": "sh /ABSOLUTE/PATH/TO/agent-operating-model/hooks/run_hook.sh --shell windsurf", "show_output": true } ]
+  }
+}

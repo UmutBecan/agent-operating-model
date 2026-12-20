@@ -1,0 +1,12 @@
+{
+  "hooks": {
+    "BeforeTool": [
+      {
+        "matcher": "run_shell_command|write_file|replace|read_file|read_many_files|glob|grep_search|search_file_content|mcp_.*",
+        "hooks": [
+          { "type": "command", "command": "sh /ABSOLUTE/PATH/TO/agent-operating-model/hooks/run_hook.sh --shell gemini" }
+        ]
+      }
+    ]
+  }
+}

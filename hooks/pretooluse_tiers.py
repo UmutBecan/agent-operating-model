@@ -2333,14 +2333,35 @@ def _emit(stream, text):
                     pass
 
 
+def _judge_shell(shell, payload, pol):
+    """Judge a payload from another agent shell: translate it (hooks/adapters.py), judge each translated call and keep the strictest.
+    Returns (payload_used, judged); judged is None when none of the calls is one the hook judges."""
+    sys.path.insert(0, HERE)
+    import adapters
+    best_payload, best = payload, None
+    for p in adapters.to_claude(shell, payload):
+        j = judge(p, pol)
+        if j is not None and (best is None or j[0] > best[0]):
+            best_payload, best = p, j
+    return best_payload, best
+
+
 def main():
+    shell = sys.argv[2] if len(sys.argv) == 3 and sys.argv[1] == "--shell" else None  # another agent shell (hooks/adapters.py)
     budget = _budget_seconds(os.environ.get("AOM_HOOK_BUDGET_S", "10"))
     watchdog = _watchdog(budget) if budget > 0 else None
     try:
         payload = json.load(sys.stdin)
         pol = load_policy()
-        judged = judge(payload, pol)
+        if shell is None:
+            judged = judge(payload, pol)
+        else:
+            payload, judged = _judge_shell(shell, payload, pol)
         code, out, err = decide(payload, pol, judged)
+        if shell is not None:
+            sys.path.insert(0, HERE)
+            import adapters
+            code, out, err = adapters.render(shell, code, out, err)
         observe = observe_enabled()
         if watchdog:  # the analysis is done: the audit write has its own lock timeout and must not be cut in half
             _stop_watchdog(watchdog, budget)
@@ -2386,5 +2407,10 @@ def main():
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--shadow-judge":
         _shadow_child(sys.argv[2])
+    elif len(sys.argv) == 3 and sys.argv[1] == "--shell":
+        main()
+    elif len(sys.argv) > 1:  # an option the hook does not know must not silently run as Claude Code
+        _emit(sys.stderr, f"Blocked: unknown hook option {sys.argv[1][:40]!r}; failing closed\n")
+        sys.exit(2)
     else:
         main()
