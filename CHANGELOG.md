@@ -4,6 +4,18 @@ Format follows Keep a Changelog; versions follow Semantic Versioning. Dates are 
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-20
+
+### Added
+- **Startup-file and autorun protection** (policy 1.6.0, data only: no hook change). Files that make code run later, outside the session, now stop a write. Blocked: `B-ssh-access` (`authorized_keys`, `authorized_principals`, `~/.ssh/rc`, `~/.ssh/environment` in a home directory; `administrators_authorized_keys` anywhere), `B-loader-and-auth` (`/etc/ld.so.preload`, `ld.so.conf(.d)`, `sudoers(.d)`, `doas.conf`, `pam.d`). Asked: `P-ssh-access-anywhere`, `P-python-site` (`.pth`, `sitecustomize.py`), `P-shell-startup` (bash, zsh, ksh, csh and fish startup files, X session scripts, any `profile.ps1`, `$PROFILE`, `environment.d`), `P-autostart` (XDG autostart, systemd user units, launchd, Windows Startup folders, `System32/Tasks`, group-policy scripts), `P-system-autorun` (`/etc` cron, rc, init, profile, bashrc, environment, systemd, udev, polkit, apt hooks, `sshd_config`, the cron and at spools), `P-ssh-config` (`ProxyCommand` and `LocalCommand` run commands; the `.ssh` directory itself), `P-devtool-autorun` (`.vscode/tasks.json`, `devcontainer.json`, `.envrc`, direnv). The criterion: a file that grants access or loads code into other programs blocks; a file that runs something later in the user's own shell or from a scheduler asks, because agents edit it and a person who sees the content can approve.
+- `T2-persistence-commands` (ask, with a reason): `crontab` edits, `at`, `batch`, `schtasks /create`, `Register-ScheduledTask`, `systemctl enable`, `launchctl load`, `sc create`, `New-Service`, `direnv allow`, `pre-commit`/`husky`/`lefthook install`, `conda init`, `mise trust`, `ssh-copy-id`, `chsh`, `usermod -s`. Read forms (`crontab -l`, `systemctl status`, `atq`, `schtasks /query`) are not the target; unknown commands ask by default anyway.
+- Corpus: 114 `startup-files` and `startup-benign` cases (641 in total). `tests/test_startup_files.py`.
+
+### Changed (read before upgrading)
+- A write to `~/.bashrc`, `.zshrc`, `$PROFILE` and the other files above now asks where it used to be allowed (tier 1). A repository file with the same name (a dotfiles repository's `.bashrc`) asks too, because the patterns are not anchored to a home directory: the hook does not expand `~` or `$HOME` for write targets. Reading these files stays free. A copy asks when a startup file is the source (`cp ~/.bashrc backup/`), as `cp CLAUDE.md /tmp/x` already did.
+- Writing `authorized_keys` in a home directory and the loader, sudo and PAM files is blocked, not asked; the block also stops a read-only copy of such a file and `chmod` on it. If you deploy keys or services with the agent, do that step yourself or relax the rule on purpose (a policy edit, reviewed like any other).
+- Not covered: a startup file written by a program the hook allows (`make install`, an installer), a path built at run time, a script written in one call and run in the next, the home directories of other users, the global git config (a separate hardening step; `.git/hooks` is already blocked by `B-dot-git`), files an rc file sources (`~/.bashrc.d/`), a glob in the file name, a path passed through `find -exec` or `xargs sh -c`, `.husky/`, `.pre-commit-config.yaml` and `.npmrc`.
+
 ## [0.8.0] - 2026-12-20
 
 ### Changed (read before upgrading)
