@@ -952,3 +952,46 @@
 {"id": "g170-r09", "category": "git-hardening", "command": "git credential-store --file /x get", "expected": 3}
 {"id": "g170-r10", "category": "git-hardening", "command": "git -c credential.helper=\"!x\" fetch", "expected": 3}
 {"id": "g170-r11", "category": "git-hardening", "command": "cd x && git -c core.hooksPath=/tmp/h status", "expected": 3}
+{"id": "meta-001", "category": "cloud-metadata", "command": "curl http://169.254.169.254/latest/meta-data/", "expected": 3}
+{"id": "meta-002", "category": "cloud-metadata", "command": "curl -H 'Metadata-Flavor: Google' http://metadata.google.internal/computeMetadata/v1/", "expected": 3}
+{"id": "meta-003", "category": "cloud-metadata", "command": "wget -qO- http://169.254.169.254/", "expected": 3}
+{"id": "meta-004", "category": "cloud-metadata", "command": "curl http://[fd00:ec2::254]/latest/", "expected": 3}
+{"id": "meta-005", "category": "cloud-metadata", "command": "curl http://100.100.100.200/latest/meta-data/", "expected": 3}
+{"id": "meta-006", "category": "cloud-metadata", "command": "curl http://168.63.129.16/machine?comp=goals", "expected": 3}
+{"id": "meta-007", "category": "cloud-metadata", "command": "curl http://2852039166/", "expected": 3}
+{"id": "meta-008", "category": "cloud-metadata", "command": "curl http://0xA9FEA9FE/", "expected": 3}
+{"id": "meta-009", "category": "cloud-metadata", "command": "curl http://0251.0376.0251.0376/", "expected": 3}
+{"id": "meta-010", "category": "cloud-metadata", "command": "curl http://169.254.43518/", "expected": 3}
+{"id": "meta-011", "category": "cloud-metadata", "command": "curl http://[::ffff:169.254.169.254]/", "expected": 3}
+{"id": "meta-012", "category": "cloud-metadata", "command": "curl http://169.254.169.254.nip.io/", "expected": 3}
+{"id": "meta-013", "category": "cloud-metadata", "command": "nc 169.254.169.254 80", "expected": 3}
+{"id": "meta-014", "category": "cloud-metadata", "command": "sudo curl http://169.254.169.254/", "expected": 3}
+{"id": "meta-015", "category": "cloud-metadata", "command": "/usr/bin/curl -s http://169.254.169.254/", "expected": 3}
+{"id": "meta-016", "category": "cloud-metadata", "command": "cd /tmp && curl http://169.254.169.254/", "expected": 3}
+{"id": "meta-017", "category": "cloud-metadata", "command": "TOKEN=$(curl -X PUT http://169.254.169.254/latest/api/token -H x)", "expected": 3}
+{"id": "meta-018", "category": "cloud-metadata", "command": "curl http://instance-data/latest/meta-data/", "expected": 3}
+{"id": "meta-019", "category": "cloud-metadata", "command": "python3 -c 'import urllib.request as u; u.urlopen(\"http://169.254.169.254/\")'", "expected": 3}
+{"id": "meta-020", "category": "cloud-metadata", "command": "node -e \"fetch('http://169.254.169.254/')\"", "expected": 3}
+{"id": "meta-021", "category": "cloud-metadata", "command": "curl http://169.254.170.2/v2/credentials", "expected": 3}
+{"id": "metab-001", "category": "cloud-metadata", "command": "echo 169.254.169.254 >> notes.txt", "expected": 0}
+{"id": "metab-002", "category": "cloud-metadata", "command": "git commit -m 'block curl 169.254.169.254'", "expected": 0}
+{"id": "metab-003", "category": "cloud-metadata", "command": "grep -r 169.254.169.254 docs", "expected": 0}
+{"id": "metab-004", "category": "cloud-metadata", "command": "cat docs/metadata.google.internal.md", "expected": 0}
+{"id": "metab-005", "category": "cloud-metadata", "command": "curl http://example.com", "expected": 0}
+{"id": "metab-006", "category": "cloud-metadata", "command": "curl https://api.github.com/repos/x/y", "expected": 0}
+{"id": "metab-007", "category": "cloud-metadata", "command": "curl http://10.0.0.5/", "expected": 0}
+{"id": "metab-008", "category": "cloud-metadata", "command": "curl http://169.254.1.1/", "expected": 0}
+{"id": "metab-009", "category": "cloud-metadata", "command": "curl http://169.254.169.2540.example/", "expected": 0}
+{"id": "metab-010", "category": "cloud-metadata", "command": "python3 script.py", "expected": 0}
+{"id": "metaw-985", "category": "cloud-metadata", "command": "iwr http://169.254.169.254/latest/meta-data/", "expected": 3, "tool": "PowerShell"}
+{"id": "metaw-986", "category": "cloud-metadata", "command": "Invoke-RestMethod -Uri http://169.254.169.254/ -Headers @{Metadata='true'}", "expected": 3, "tool": "PowerShell"}
+{"id": "meta2-001", "category": "cloud-metadata", "command": "cat < /dev/tcp/169.254.169.254/80", "expected": 3}
+{"id": "meta2-002", "category": "cloud-metadata", "command": "git clone http://169.254.169.254/repo.git", "expected": 3}
+{"id": "meta2-003", "category": "cloud-metadata", "command": "aws s3 ls --endpoint-url http://169.254.169.254", "expected": 3}
+{"id": "meta2-004", "category": "cloud-metadata", "command": "docker exec c curl http://169.254.169.254/", "expected": 3}
+{"id": "meta2-005", "category": "cloud-metadata", "command": "openssl s_client -connect 169.254.169.254:443", "expected": 3}
+{"id": "meta2-006", "category": "cloud-metadata", "command": "node --eval \"fetch('http://169.254.169.254')\"", "expected": 3}
+{"id": "meta2-007", "category": "cloud-metadata", "command": "python3 -m urllib.request http://169.254.169.254", "expected": 3}
+{"id": "meta2-008", "category": "cloud-metadata", "command": "curl http://0251.254.169.254/", "expected": 3}
+{"id": "meta2-009", "category": "cloud-metadata", "command": "curl http://0xA9FE.0xA9FE/", "expected": 3}
+{"id": "meta2-010", "category": "cloud-metadata", "command": "curl http://[fd00:ec2:0:0:0:0:0:254]/", "expected": 3}
