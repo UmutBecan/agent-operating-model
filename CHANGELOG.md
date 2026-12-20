@@ -4,6 +4,18 @@ Format follows Keep a Changelog; versions follow Semantic Versioning. Dates are 
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-20
+
+### Added
+- **Git hardening** (policy 1.7.0, data only: no hook change). Blocks what makes git load code into other programs or switch a safety check off: code-loading keys in the global or system git config or a `--file`, a `!` shell value or a non-boolean `core.fsmonitor` at any scope, `safe.directory '*'` and the other safety switches, the same keys through `git -c`, `--config-env` and `clone -c`, `--exec-path`, `ext::` and `fd::` remotes, `--upload-pack`, `--receive-pack`, `--exec`, `--template`, `git credential fill`, deleting main or master on the remote, `--mirror`. Path rules block `~/.gitconfig`, `/etc/gitconfig` and the internals of a bare repository, and ask for repository-local config, `.gitmodules` and the hook-manager files (`.husky/`, `.githooks/`, `.pre-commit-config.yaml`, `lefthook.yml`). Asked with a reason: other `git config` forms, `--no-verify`, `--no-gpg-sign`, `submodule foreach`, `bisect run`, `rebase --exec`, `filter-branch`, recursive clone, `remote add`, `maintenance start`, `--ext-diff`, `--textconv`, `--show-signature`. Git environment variables: `GIT_PROXY_COMMAND` and `GIT_TEMPLATE_DIR` block; `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `GIT_SSL_NO_VERIFY`, `GIT_OBJECT_DIRECTORY`, `GIT_INDEX_FILE`, `GIT_TRACE_CURL`, `GIT_CURL_VERBOSE` and `HUSKY` ask (`GIT_CONFIG_GLOBAL=/dev/null git ...` is a legitimate isolation idiom). Full list: [policy/README.md](policy/README.md).
+- Corpus: 313 `git-hardening` cases (105 must block, 66 must ask, 142 everyday git commands that need no tier: most stay free, a few ask, for example one whose message text names `--no-verify`). Their number is in the README tables.
+
+### Changed (read before upgrading)
+- `git config --global ...` with a code-loading key, `git -c core.hooksPath=...` and similar are now **blocked**, not asked. Setting `core.hooksPath` in the repository's own config still asks. Do the global change yourself, or lower the rule on purpose (a policy edit, reviewed like any other).
+- `git commit --no-verify`, `git commit -n`, `--no-gpg-sign`, `git remote add`, `git remote set-url`, `git submodule update --init`, `git worktree add`, `git filter-branch` and `git bisect run` now ask; some were free before. A commit message that contains `--no-verify` as text asks too.
+- Writes to `.husky/`, `.githooks/`, `.pre-commit-config.yaml` and `lefthook.yml` now ask (the 0.9.0 note that they were not covered is reversed).
+- Not covered: a repository whose own `.git/config` already runs a program on `git status` (invisible to command text; run agent git calls with `-c core.fsmonitor=false`), `--git-dir` and `--work-tree`, the destination of `clone` and `worktree add`, `.gitattributes`, `url.*.insteadOf`.
+
 ## [0.9.0] - 2026-12-20
 
 ### Added

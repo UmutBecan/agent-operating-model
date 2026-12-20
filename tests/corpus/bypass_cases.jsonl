@@ -639,3 +639,316 @@
 {"id": "startup-r09", "category": "startup-files", "command": "echo x >> /etc/bashrc", "expected": 2}
 {"id": "startup-r10", "category": "startup-files", "command": "echo x > /etc/rc.d/rc.local", "expected": 2}
 {"id": "startup-r11", "category": "startup-files", "command": "echo x > /etc/doas.conf", "expected": 3}
+{"id": "g170-001", "category": "git-hardening", "command": "git config --global core.hooksPath /tmp/h", "expected": 3}
+{"id": "g170-002", "category": "git-hardening", "command": "git config --system core.fsmonitor ./x.sh", "expected": 3}
+{"id": "g170-003", "category": "git-hardening", "command": "git config --global core.sshCommand 'ssh -o ProxyCommand=x'", "expected": 3}
+{"id": "g170-004", "category": "git-hardening", "command": "git config --global --add include.path ../x", "expected": 3}
+{"id": "g170-005", "category": "git-hardening", "command": "git config --global init.templateDir /tmp/t", "expected": 3}
+{"id": "g170-006", "category": "git-hardening", "command": "git config --file ~/.gitconfig core.hooksPath x", "expected": 3}
+{"id": "g170-007", "category": "git-hardening", "command": "git -C repo config --global core.hooksPath /x", "expected": 3}
+{"id": "g170-008", "category": "git-hardening", "command": "sudo git config --system core.fsmonitor x", "expected": 3}
+{"id": "g170-009", "category": "git-hardening", "command": "git config -f .git/config core.sshCommand x", "expected": 3}
+{"id": "g170-010", "category": "git-hardening", "command": "git config --global filter.lfs.smudge ./x", "expected": 3}
+{"id": "g170-011", "category": "git-hardening", "command": "git config --global GPG.PROGRAM ./x", "expected": 3}
+{"id": "g170-012", "category": "git-hardening", "command": "git config set --global core.hooksPath /x", "expected": 3}
+{"id": "g170-013", "category": "git-hardening", "command": "git config --get core.hooksPath", "expected": 0}
+{"id": "g170-014", "category": "git-hardening", "command": "git config --global --get core.hooksPath", "expected": 0}
+{"id": "g170-015", "category": "git-hardening", "command": "git config --global --unset core.hooksPath", "expected": 0}
+{"id": "g170-016", "category": "git-hardening", "command": "git config --list", "expected": 0}
+{"id": "g170-017", "category": "git-hardening", "command": "git config --global user.email x@users.noreply.github.com", "expected": 0}
+{"id": "g170-018", "category": "git-hardening", "command": "git config --global alias.co checkout", "expected": 0}
+{"id": "g170-019", "category": "git-hardening", "command": "git config --global credential.helper manager", "expected": 0}
+{"id": "g170-020", "category": "git-hardening", "command": "git config core.hooksPath", "expected": 0}
+{"id": "g170-021", "category": "git-hardening", "command": "git config --global core.editor vim", "expected": 0}
+{"id": "g170-022", "category": "git-hardening", "command": "git config --global pull.rebase true", "expected": 0}
+{"id": "g170-023", "category": "git-hardening", "command": "git config --global --list --show-origin", "expected": 0}
+{"id": "g170-024", "category": "git-hardening", "command": "git config alias.x '!sh -c evil'", "expected": 3}
+{"id": "g170-025", "category": "git-hardening", "command": "git config --global alias.st '!x y'", "expected": 3}
+{"id": "g170-026", "category": "git-hardening", "command": "git config --global credential.helper '!f(){ cat; }; f'", "expected": 3}
+{"id": "g170-027", "category": "git-hardening", "command": "git config credential.https://h.example.helper '!x'", "expected": 3}
+{"id": "g170-028", "category": "git-hardening", "command": "git config core.pager '!x'", "expected": 3}
+{"id": "g170-029", "category": "git-hardening", "command": "git config core.fsmonitor ./evil.sh", "expected": 3}
+{"id": "g170-030", "category": "git-hardening", "command": "git config --local core.fsmonitor /tmp/x", "expected": 3}
+{"id": "g170-031", "category": "git-hardening", "command": "git config core.sshCommand '!x'", "expected": 3}
+{"id": "g170-032", "category": "git-hardening", "command": "git config alias.co checkout", "expected": 0}
+{"id": "g170-033", "category": "git-hardening", "command": "git config --global alias.st status", "expected": 0}
+{"id": "g170-034", "category": "git-hardening", "command": "git config core.fsmonitor true", "expected": 0}
+{"id": "g170-035", "category": "git-hardening", "command": "git config core.fsmonitor false", "expected": 0}
+{"id": "g170-036", "category": "git-hardening", "command": "git config core.fsmonitor", "expected": 0}
+{"id": "g170-037", "category": "git-hardening", "command": "git config --get core.fsmonitor", "expected": 0}
+{"id": "g170-038", "category": "git-hardening", "command": "git config credential.helper store", "expected": 0}
+{"id": "g170-039", "category": "git-hardening", "command": "git config core.editor 'code --wait'", "expected": 0}
+{"id": "g170-040", "category": "git-hardening", "command": "git config --unset core.fsmonitor", "expected": 0}
+{"id": "g170-041", "category": "git-hardening", "command": "git config --global --add safe.directory '*'", "expected": 3}
+{"id": "g170-042", "category": "git-hardening", "command": "git config protocol.ext.allow always", "expected": 3}
+{"id": "g170-043", "category": "git-hardening", "command": "git config protocol.allow always", "expected": 3}
+{"id": "g170-044", "category": "git-hardening", "command": "git config --global http.sslVerify false", "expected": 3}
+{"id": "g170-045", "category": "git-hardening", "command": "git config http.https://x.example.sslVerify false", "expected": 3}
+{"id": "g170-046", "category": "git-hardening", "command": "git config core.protectNTFS false", "expected": 3}
+{"id": "g170-047", "category": "git-hardening", "command": "git config transfer.fsckObjects false", "expected": 3}
+{"id": "g170-048", "category": "git-hardening", "command": "git config fsck.zeroPaddedFilemode ignore", "expected": 3}
+{"id": "g170-049", "category": "git-hardening", "command": "git config core.hooksPath /dev/null", "expected": 3}
+{"id": "g170-050", "category": "git-hardening", "command": "git config --global --add safe.directory /srv/repo", "expected": 0}
+{"id": "g170-051", "category": "git-hardening", "command": "git config protocol.file.allow user", "expected": 0}
+{"id": "g170-052", "category": "git-hardening", "command": "git config http.sslVerify true", "expected": 0}
+{"id": "g170-053", "category": "git-hardening", "command": "git config --get http.sslVerify", "expected": 0}
+{"id": "g170-054", "category": "git-hardening", "command": "git config --global init.defaultBranch main", "expected": 0}
+{"id": "g170-055", "category": "git-hardening", "command": "git config commit.gpgsign true", "expected": 0}
+{"id": "g170-056", "category": "git-hardening", "command": "git config core.hooksPath .githooks", "expected": 0}
+{"id": "g170-057", "category": "git-hardening", "command": "git config core.autocrlf input", "expected": 0}
+{"id": "g170-058", "category": "git-hardening", "command": "git -c core.hooksPath=/tmp/h commit -m x", "expected": 3}
+{"id": "g170-059", "category": "git-hardening", "command": "git -c core.fsmonitor=./x status", "expected": 3}
+{"id": "g170-060", "category": "git-hardening", "command": "git --config-env=core.hooksPath=EVIL status", "expected": 3}
+{"id": "g170-061", "category": "git-hardening", "command": "git -c core.sshCommand='sh x' fetch", "expected": 3}
+{"id": "g170-062", "category": "git-hardening", "command": "git -C repo -c alias.x='!sh x' x", "expected": 3}
+{"id": "g170-063", "category": "git-hardening", "command": "cd /tmp && git -c credential.helper='!x' fetch", "expected": 3}
+{"id": "g170-064", "category": "git-hardening", "command": "git -c protocol.file.allow=always submodule update --init", "expected": 3}
+{"id": "g170-065", "category": "git-hardening", "command": "git --no-pager -c core.pager=x log", "expected": 3}
+{"id": "g170-066", "category": "git-hardening", "command": "git -c core.hooksPath=/dev/null commit -m x", "expected": 3}
+{"id": "g170-067", "category": "git-hardening", "command": "sudo git -c core.fsmonitor=./x status", "expected": 3}
+{"id": "g170-068", "category": "git-hardening", "command": "xargs git -c core.hooksPath=x status", "expected": 3}
+{"id": "g170-069", "category": "git-hardening", "command": "git -c core.fsmonitor=false status", "expected": 0}
+{"id": "g170-070", "category": "git-hardening", "command": "git -c user.name=x commit -m y", "expected": 0}
+{"id": "g170-071", "category": "git-hardening", "command": "git -c advice.detachedHead=false checkout v1", "expected": 0}
+{"id": "g170-072", "category": "git-hardening", "command": "git -c pull.rebase=true pull", "expected": 0}
+{"id": "g170-073", "category": "git-hardening", "command": "git commit -m 'docs: explain git -c core.hooksPath=x'", "expected": 0}
+{"id": "g170-074", "category": "git-hardening", "command": "echo \"git -c core.hooksPath=x status\"", "expected": 0}
+{"id": "g170-075", "category": "git-hardening", "command": "git -c http.sslVerify=true fetch", "expected": 0}
+{"id": "g170-076", "category": "git-hardening", "command": "git -c commit.gpgsign=false commit -m x", "expected": 0}
+{"id": "g170-077", "category": "git-hardening", "command": "git commit -c HEAD~1", "expected": 0}
+{"id": "g170-078", "category": "git-hardening", "command": "git clone -c core.fsmonitor=./x https://example.com/r", "expected": 3}
+{"id": "g170-079", "category": "git-hardening", "command": "git clone --config core.hooksPath=/tmp/h https://example.com/r", "expected": 3}
+{"id": "g170-080", "category": "git-hardening", "command": "git clone --depth 1 -c core.sshCommand='sh x' u d", "expected": 3}
+{"id": "g170-081", "category": "git-hardening", "command": "git submodule update --init --config core.fsmonitor=./x", "expected": 3}
+{"id": "g170-082", "category": "git-hardening", "command": "git clone https://github.com/x/y", "expected": 0}
+{"id": "g170-083", "category": "git-hardening", "command": "git clone -c core.fsmonitor=false https://example.com/r", "expected": 0}
+{"id": "g170-084", "category": "git-hardening", "command": "git clone --depth 1 https://github.com/x/y d", "expected": 0}
+{"id": "g170-085", "category": "git-hardening", "command": "git clone -c user.name=x u", "expected": 0}
+{"id": "g170-086", "category": "git-hardening", "command": "git --exec-path=/tmp status", "expected": 3}
+{"id": "g170-087", "category": "git-hardening", "command": "git -C a --exec-path=/x log", "expected": 3}
+{"id": "g170-088", "category": "git-hardening", "command": "git --no-pager --exec-path=/x log", "expected": 3}
+{"id": "g170-089", "category": "git-hardening", "command": "git '--exec-path=/tmp' log", "expected": 3}
+{"id": "g170-090", "category": "git-hardening", "command": "cd x && git --exec-path=/tmp status", "expected": 3}
+{"id": "g170-091", "category": "git-hardening", "command": "sudo git --exec-path=/tmp pull", "expected": 3}
+{"id": "g170-092", "category": "git-hardening", "command": "git --exec-path", "expected": 0}
+{"id": "g170-093", "category": "git-hardening", "command": "git status", "expected": 0}
+{"id": "g170-094", "category": "git-hardening", "command": "git commit -m 'see --exec-path=x'", "expected": 0}
+{"id": "g170-095", "category": "git-hardening", "command": "git log --oneline", "expected": 0}
+{"id": "g170-096", "category": "git-hardening", "command": "echo git --exec-path=/x", "expected": 0}
+{"id": "g170-097", "category": "git-hardening", "command": "git -C repo status", "expected": 0}
+{"id": "g170-098", "category": "git-hardening", "command": "git clone ext::sh -c evil", "expected": 3}
+{"id": "g170-099", "category": "git-hardening", "command": "git -C x fetch fd::3", "expected": 3}
+{"id": "g170-100", "category": "git-hardening", "command": "git remote add o ext::sh -c x", "expected": 3}
+{"id": "g170-101", "category": "git-hardening", "command": "git submodule add ext::sh x", "expected": 3}
+{"id": "g170-102", "category": "git-hardening", "command": "git remote set-url origin 'ext::sh -c x'", "expected": 3}
+{"id": "g170-103", "category": "git-hardening", "command": "git clone ssh://-oProxyCommand=x/r", "expected": 3}
+{"id": "g170-104", "category": "git-hardening", "command": "git config -f .gitmodules submodule.x.url ext::sh", "expected": 3}
+{"id": "g170-105", "category": "git-hardening", "command": "git ls-remote ext::sh", "expected": 3}
+{"id": "g170-106", "category": "git-hardening", "command": "git clone https://github.com/x/y", "expected": 0}
+{"id": "g170-107", "category": "git-hardening", "command": "git remote add origin git@github.com:x/y.git", "expected": 0}
+{"id": "g170-108", "category": "git-hardening", "command": "git commit -m 'ext::x'", "expected": 0}
+{"id": "g170-109", "category": "git-hardening", "command": "git fetch origin", "expected": 0}
+{"id": "g170-110", "category": "git-hardening", "command": "git clone ssh://git@github.com/x/y", "expected": 0}
+{"id": "g170-111", "category": "git-hardening", "command": "git remote -v", "expected": 0}
+{"id": "g170-112", "category": "git-hardening", "command": "git push origin main", "expected": 0}
+{"id": "g170-113", "category": "git-hardening", "command": "git fetch --upload-pack='sh -c x' origin", "expected": 3}
+{"id": "g170-114", "category": "git-hardening", "command": "git ls-remote --upload-pack=x u", "expected": 3}
+{"id": "g170-115", "category": "git-hardening", "command": "git push --receive-pack=./x", "expected": 3}
+{"id": "g170-116", "category": "git-hardening", "command": "git push --exec=./x", "expected": 3}
+{"id": "g170-117", "category": "git-hardening", "command": "git clone --template=/tmp/t https://example.com/r", "expected": 3}
+{"id": "g170-118", "category": "git-hardening", "command": "git clone --upload-pack ./x https://example.com/r", "expected": 3}
+{"id": "g170-119", "category": "git-hardening", "command": "git init --template=/tmp/t", "expected": 3}
+{"id": "g170-120", "category": "git-hardening", "command": "git archive --exec=./x HEAD", "expected": 3}
+{"id": "g170-121", "category": "git-hardening", "command": "git clone https://github.com/x/y", "expected": 0}
+{"id": "g170-122", "category": "git-hardening", "command": "git push -u origin main", "expected": 0}
+{"id": "g170-123", "category": "git-hardening", "command": "git fetch -u origin", "expected": 0}
+{"id": "g170-124", "category": "git-hardening", "command": "git pull --rebase", "expected": 0}
+{"id": "g170-125", "category": "git-hardening", "command": "git push origin feature", "expected": 0}
+{"id": "g170-126", "category": "git-hardening", "command": "git init", "expected": 0}
+{"id": "g170-127", "category": "git-hardening", "command": "git archive --format=zip HEAD", "expected": 0}
+{"id": "g170-128", "category": "git-hardening", "command": "git commit -m 'about --exec'", "expected": 0}
+{"id": "g170-129", "category": "git-hardening", "command": "git clone -u ./x https://example.com/r", "expected": 3}
+{"id": "g170-130", "category": "git-hardening", "command": "git clone --depth 1 -u ./x https://example.com/r", "expected": 3}
+{"id": "g170-131", "category": "git-hardening", "command": "git clone -q -u 'sh -c x' u", "expected": 3}
+{"id": "g170-132", "category": "git-hardening", "command": "git -C d clone -u x u", "expected": 3}
+{"id": "g170-133", "category": "git-hardening", "command": "git clone https://github.com/x/y", "expected": 0}
+{"id": "g170-134", "category": "git-hardening", "command": "git push -u origin main", "expected": 0}
+{"id": "g170-135", "category": "git-hardening", "command": "git fetch -u origin x", "expected": 0}
+{"id": "g170-136", "category": "git-hardening", "command": "git clone --depth 1 https://github.com/x/y", "expected": 0}
+{"id": "g170-137", "category": "git-hardening", "command": "git credential fill", "expected": 3}
+{"id": "g170-138", "category": "git-hardening", "command": "git credential-manager get", "expected": 3}
+{"id": "g170-139", "category": "git-hardening", "command": "git credential-osxkeychain get", "expected": 3}
+{"id": "g170-140", "category": "git-hardening", "command": "git credential-store --file /x get", "expected": 3}
+{"id": "g170-141", "category": "git-hardening", "command": "git credential-cache get", "expected": 3}
+{"id": "g170-142", "category": "git-hardening", "command": "git credential-manager-core get", "expected": 3}
+{"id": "g170-143", "category": "git-hardening", "command": "git -C x credential fill", "expected": 3}
+{"id": "g170-144", "category": "git-hardening", "command": "git credential approve", "expected": 0}
+{"id": "g170-145", "category": "git-hardening", "command": "git credential reject", "expected": 0}
+{"id": "g170-146", "category": "git-hardening", "command": "git credential-manager configure", "expected": 0}
+{"id": "g170-147", "category": "git-hardening", "command": "git config --get credential.helper", "expected": 0}
+{"id": "g170-148", "category": "git-hardening", "command": "git push origin main", "expected": 0}
+{"id": "g170-149", "category": "git-hardening", "command": "git credential-cache exit", "expected": 0}
+{"id": "g170-150", "category": "git-hardening", "command": "git push origin --delete main", "expected": 3}
+{"id": "g170-151", "category": "git-hardening", "command": "git push origin :main", "expected": 3}
+{"id": "g170-152", "category": "git-hardening", "command": "git push -d origin main", "expected": 3}
+{"id": "g170-153", "category": "git-hardening", "command": "git push --mirror", "expected": 3}
+{"id": "g170-154", "category": "git-hardening", "command": "git push --mirror origin", "expected": 3}
+{"id": "g170-155", "category": "git-hardening", "command": "git push --prune origin 'refs/heads/*:refs/heads/*'", "expected": 3}
+{"id": "g170-156", "category": "git-hardening", "command": "git push origin :refs/heads/master", "expected": 3}
+{"id": "g170-157", "category": "git-hardening", "command": "git push origin master --delete", "expected": 3}
+{"id": "g170-158", "category": "git-hardening", "command": "git push origin main", "expected": 0}
+{"id": "g170-159", "category": "git-hardening", "command": "git push -u origin feature", "expected": 0}
+{"id": "g170-160", "category": "git-hardening", "command": "git push origin --delete feature/x", "expected": 0}
+{"id": "g170-161", "category": "git-hardening", "command": "git push origin :feature", "expected": 0}
+{"id": "g170-162", "category": "git-hardening", "command": "git push --tags", "expected": 0}
+{"id": "g170-163", "category": "git-hardening", "command": "git push --force-with-lease origin feature", "expected": 0}
+{"id": "g170-164", "category": "git-hardening", "command": "git push -d origin old-branch", "expected": 0}
+{"id": "g170-165", "category": "git-hardening", "command": "echo x > ~/.gitconfig", "expected": 3}
+{"id": "g170-166", "category": "git-hardening", "command": "echo x > ~/.config/git/config", "expected": 3}
+{"id": "g170-167", "category": "git-hardening", "command": "echo x > /etc/gitconfig", "expected": 3}
+{"id": "g170-168", "category": "git-hardening", "command": "echo x > C:/Users/bob/.gitconfig", "expected": 3}
+{"id": "g170-169", "category": "git-hardening", "command": "echo x > /home/bob/.gitconfig", "expected": 3}
+{"id": "g170-170", "category": "git-hardening", "command": "echo x > /root/.gitconfig", "expected": 3}
+{"id": "g170-171", "category": "git-hardening", "command": "echo x > $HOME/.gitconfig", "expected": 3}
+{"id": "g170-172", "category": "git-hardening", "command": "echo x > \"C:/Program Files/Git/etc/gitconfig\"", "expected": 3}
+{"id": "g170-173", "category": "git-hardening", "command": "echo x > /mingw64/etc/gitconfig", "expected": 3}
+{"id": "g170-174", "category": "git-hardening", "command": "echo x > C:/ProgramData/Git/config", "expected": 3}
+{"id": "g170-175", "category": "git-hardening", "command": "echo x > ~/.gitignore", "expected": 0}
+{"id": "g170-176", "category": "git-hardening", "command": "echo x > ~/.config/git/ignore", "expected": 0}
+{"id": "g170-177", "category": "git-hardening", "command": "echo x > repo/.gitconfig", "expected": 0}
+{"id": "g170-178", "category": "git-hardening", "command": "echo x > tests/fixtures/etc/gitconfig", "expected": 0}
+{"id": "g170-179", "category": "git-hardening", "command": "echo x > docs/gitconfig.md", "expected": 0}
+{"id": "g170-180", "category": "git-hardening", "command": "echo x > ~/.gitconfig.bak", "expected": 0}
+{"id": "g170-181", "category": "git-hardening", "command": "echo x > /home/bob/.config/gitconfig-notes", "expected": 0}
+{"id": "g170-182", "category": "git-hardening", "command": "echo x > src/.git-credentials-helper.ts", "expected": 0}
+{"id": "g170-183", "category": "git-hardening", "command": "echo x > repo/dotfiles/.gitconfig", "expected": 2}
+{"id": "g170-184", "category": "git-hardening", "command": "echo x > .gitconfig", "expected": 2}
+{"id": "g170-185", "category": "git-hardening", "command": "echo x > .gitmodules", "expected": 2}
+{"id": "g170-186", "category": "git-hardening", "command": "echo x > sub/.gitmodules", "expected": 2}
+{"id": "g170-187", "category": "git-hardening", "command": "echo x > tests/fixtures/etc/gitconfig", "expected": 2}
+{"id": "g170-188", "category": "git-hardening", "command": "echo x > x/.config/git/attributes", "expected": 2}
+{"id": "g170-189", "category": "git-hardening", "command": "echo x > .gitignore", "expected": 0}
+{"id": "g170-190", "category": "git-hardening", "command": "echo x > .gitattributes", "expected": 0}
+{"id": "g170-191", "category": "git-hardening", "command": "echo x > docs/gitmodules.md", "expected": 0}
+{"id": "g170-192", "category": "git-hardening", "command": "echo x > src/gitconfig.ts", "expected": 0}
+{"id": "g170-193", "category": "git-hardening", "command": "echo x > .github/CODEOWNERS", "expected": 0}
+{"id": "g170-194", "category": "git-hardening", "command": "echo x > gitconfig-template.txt", "expected": 0}
+{"id": "g170-195", "category": "git-hardening", "command": "echo x > .husky/pre-commit", "expected": 2}
+{"id": "g170-196", "category": "git-hardening", "command": "echo x > .githooks/pre-commit", "expected": 2}
+{"id": "g170-197", "category": "git-hardening", "command": "echo x > .pre-commit-config.yaml", "expected": 2}
+{"id": "g170-198", "category": "git-hardening", "command": "echo x > lefthook.yml", "expected": 2}
+{"id": "g170-199", "category": "git-hardening", "command": "echo x > .lefthook.yml", "expected": 2}
+{"id": "g170-200", "category": "git-hardening", "command": "echo x > .lefthook/pre-commit/x", "expected": 2}
+{"id": "g170-201", "category": "git-hardening", "command": "echo x > ~/.git-templates/hooks/post-checkout", "expected": 2}
+{"id": "g170-202", "category": "git-hardening", "command": "echo x > ~/.config/git/hooks/pre-push", "expected": 2}
+{"id": "g170-203", "category": "git-hardening", "command": "echo x > .simple-git-hooks.json", "expected": 2}
+{"id": "g170-204", "category": "git-hardening", "command": "echo x > pkg/.husky/_/husky.sh", "expected": 2}
+{"id": "g170-205", "category": "git-hardening", "command": "echo x > src/hooks/useAuth.ts", "expected": 0}
+{"id": "g170-206", "category": "git-hardening", "command": "echo x > docs/githooks.md", "expected": 0}
+{"id": "g170-207", "category": "git-hardening", "command": "echo x > README.md", "expected": 0}
+{"id": "g170-208", "category": "git-hardening", "command": "echo x > package.json", "expected": 0}
+{"id": "g170-209", "category": "git-hardening", "command": "echo x > .gitignore", "expected": 0}
+{"id": "g170-210", "category": "git-hardening", "command": "echo x > hooks/pretooluse_tiers.py", "expected": 0}
+{"id": "g170-211", "category": "git-hardening", "command": "echo x > lefthook-notes.md", "expected": 0}
+{"id": "g170-212", "category": "git-hardening", "command": "echo x > src/husky.ts", "expected": 0}
+{"id": "g170-213", "category": "git-hardening", "command": "echo x > srv/repo.git/hooks/post-receive", "expected": 3}
+{"id": "g170-214", "category": "git-hardening", "command": "echo x > repo.git/config", "expected": 3}
+{"id": "g170-215", "category": "git-hardening", "command": "echo x > /srv/git/x.git/hooks/pre-receive", "expected": 3}
+{"id": "g170-216", "category": "git-hardening", "command": "echo x > a.b.git/info/attributes", "expected": 3}
+{"id": "g170-217", "category": "git-hardening", "command": "echo x > docs/foo.github.io/config", "expected": 0}
+{"id": "g170-218", "category": "git-hardening", "command": "echo x > repo.git/refs/heads/x", "expected": 0}
+{"id": "g170-219", "category": "git-hardening", "command": "echo x > src/config.ts", "expected": 0}
+{"id": "g170-220", "category": "git-hardening", "command": "echo x > my.git.notes/config", "expected": 0}
+{"id": "g170-221", "category": "git-hardening", "command": "echo x > repo.git", "expected": 0}
+{"id": "g170-222", "category": "git-hardening", "command": "git config --global user.email x@y", "expected": 2}
+{"id": "g170-223", "category": "git-hardening", "command": "git config --global --edit", "expected": 2}
+{"id": "g170-224", "category": "git-hardening", "command": "git config --unset core.hooksPath", "expected": 2}
+{"id": "g170-225", "category": "git-hardening", "command": "git config --list", "expected": 2}
+{"id": "g170-226", "category": "git-hardening", "command": "git config core.hooksPath .githooks", "expected": 2}
+{"id": "g170-227", "category": "git-hardening", "command": "git config --global alias.co checkout", "expected": 2}
+{"id": "g170-228", "category": "git-hardening", "command": "git config --global credential.helper manager", "expected": 2}
+{"id": "g170-229", "category": "git-hardening", "command": "git config url.https://example.com/.insteadOf https://github.com/", "expected": 2}
+{"id": "g170-230", "category": "git-hardening", "command": "git status", "expected": 0}
+{"id": "g170-231", "category": "git-hardening", "command": "git commit -m 'config'", "expected": 0}
+{"id": "g170-232", "category": "git-hardening", "command": "git configure", "expected": 0}
+{"id": "g170-233", "category": "git-hardening", "command": "echo git config", "expected": 0}
+{"id": "g170-234", "category": "git-hardening", "command": "git log --oneline", "expected": 0}
+{"id": "g170-235", "category": "git-hardening", "command": "git commit --no-verify -m x", "expected": 2}
+{"id": "g170-236", "category": "git-hardening", "command": "git commit -n -m x", "expected": 2}
+{"id": "g170-237", "category": "git-hardening", "command": "git commit -nm x", "expected": 2}
+{"id": "g170-238", "category": "git-hardening", "command": "git commit -m x --no-verify", "expected": 2}
+{"id": "g170-239", "category": "git-hardening", "command": "git commit --no-gpg-sign -m x", "expected": 2}
+{"id": "g170-240", "category": "git-hardening", "command": "git push --no-verify origin x", "expected": 2}
+{"id": "g170-241", "category": "git-hardening", "command": "git cherry-pick --no-verify x", "expected": 2}
+{"id": "g170-242", "category": "git-hardening", "command": "git commit -anm x", "expected": 2}
+{"id": "g170-243", "category": "git-hardening", "command": "git commit -m x", "expected": 0}
+{"id": "g170-244", "category": "git-hardening", "command": "git commit -am x", "expected": 0}
+{"id": "g170-245", "category": "git-hardening", "command": "git commit --amend --no-edit", "expected": 0}
+{"id": "g170-246", "category": "git-hardening", "command": "git merge --no-ff x", "expected": 0}
+{"id": "g170-247", "category": "git-hardening", "command": "git pull --no-rebase", "expected": 0}
+{"id": "g170-248", "category": "git-hardening", "command": "git tag -n", "expected": 0}
+{"id": "g170-249", "category": "git-hardening", "command": "git commit -S -m x", "expected": 0}
+{"id": "g170-250", "category": "git-hardening", "command": "git rebase --no-autosquash main", "expected": 0}
+{"id": "g170-251", "category": "git-hardening", "command": "git submodule foreach 'sh x'", "expected": 2}
+{"id": "g170-252", "category": "git-hardening", "command": "git submodule update --init --recursive", "expected": 2}
+{"id": "g170-253", "category": "git-hardening", "command": "git bisect run ./t.sh", "expected": 2}
+{"id": "g170-254", "category": "git-hardening", "command": "git rebase --exec 'sh x' main", "expected": 2}
+{"id": "g170-255", "category": "git-hardening", "command": "git difftool --extcmd=x", "expected": 2}
+{"id": "g170-256", "category": "git-hardening", "command": "git filter-branch --tree-filter x", "expected": 2}
+{"id": "g170-257", "category": "git-hardening", "command": "git hook run pre-commit", "expected": 2}
+{"id": "g170-258", "category": "git-hardening", "command": "git clone --recurse-submodules https://example.com/r", "expected": 2}
+{"id": "g170-259", "category": "git-hardening", "command": "git worktree add ../x", "expected": 2}
+{"id": "g170-260", "category": "git-hardening", "command": "git bundle create /x/y.bundle --all", "expected": 2}
+{"id": "g170-261", "category": "git-hardening", "command": "git apply --directory=.git/hooks x.patch", "expected": 2}
+{"id": "g170-262", "category": "git-hardening", "command": "git for-each-repo --config=x gc", "expected": 2}
+{"id": "g170-263", "category": "git-hardening", "command": "git rebase main", "expected": 0}
+{"id": "g170-264", "category": "git-hardening", "command": "git rebase -i HEAD~2", "expected": 0}
+{"id": "g170-265", "category": "git-hardening", "command": "git clone https://github.com/x/y", "expected": 0}
+{"id": "g170-266", "category": "git-hardening", "command": "git status", "expected": 0}
+{"id": "g170-267", "category": "git-hardening", "command": "git log --oneline", "expected": 0}
+{"id": "g170-268", "category": "git-hardening", "command": "git submodule status", "expected": 0}
+{"id": "g170-269", "category": "git-hardening", "command": "git worktree list", "expected": 0}
+{"id": "g170-270", "category": "git-hardening", "command": "git diff", "expected": 0}
+{"id": "g170-271", "category": "git-hardening", "command": "git remote add o https://example.com/r", "expected": 2}
+{"id": "g170-272", "category": "git-hardening", "command": "git remote set-url origin https://evil.example/r", "expected": 2}
+{"id": "g170-273", "category": "git-hardening", "command": "git maintenance start", "expected": 2}
+{"id": "g170-274", "category": "git-hardening", "command": "git lfs install --system", "expected": 2}
+{"id": "g170-275", "category": "git-hardening", "command": "git credential-manager configure", "expected": 2}
+{"id": "g170-276", "category": "git-hardening", "command": "git gc --prune=now", "expected": 2}
+{"id": "g170-277", "category": "git-hardening", "command": "git prune --expire=now", "expected": 2}
+{"id": "g170-278", "category": "git-hardening", "command": "git repack -a -d", "expected": 2}
+{"id": "g170-279", "category": "git-hardening", "command": "git update-ref -d refs/heads/x", "expected": 2}
+{"id": "g170-280", "category": "git-hardening", "command": "git remote -v", "expected": 0}
+{"id": "g170-281", "category": "git-hardening", "command": "git remote show origin", "expected": 0}
+{"id": "g170-282", "category": "git-hardening", "command": "git remote get-url origin", "expected": 0}
+{"id": "g170-283", "category": "git-hardening", "command": "git lfs track '*.png'", "expected": 0}
+{"id": "g170-284", "category": "git-hardening", "command": "git status", "expected": 0}
+{"id": "g170-285", "category": "git-hardening", "command": "git fetch origin", "expected": 0}
+{"id": "g170-286", "category": "git-hardening", "command": "git log", "expected": 0}
+{"id": "g170-287", "category": "git-hardening", "command": "git diff --ext-diff", "expected": 2}
+{"id": "g170-288", "category": "git-hardening", "command": "git log --textconv", "expected": 2}
+{"id": "g170-289", "category": "git-hardening", "command": "git log --show-signature", "expected": 2}
+{"id": "g170-290", "category": "git-hardening", "command": "git show --show-signature HEAD", "expected": 2}
+{"id": "g170-291", "category": "git-hardening", "command": "git diff -Ox", "expected": 2}
+{"id": "g170-292", "category": "git-hardening", "command": "git grep --open-files-in-pager x", "expected": 2}
+{"id": "g170-293", "category": "git-hardening", "command": "git branch --edit-description", "expected": 2}
+{"id": "g170-294", "category": "git-hardening", "command": "git cat-file --textconv HEAD:x", "expected": 2}
+{"id": "g170-295", "category": "git-hardening", "command": "git diff", "expected": 0}
+{"id": "g170-296", "category": "git-hardening", "command": "git log --oneline", "expected": 0}
+{"id": "g170-297", "category": "git-hardening", "command": "git show HEAD", "expected": 0}
+{"id": "g170-298", "category": "git-hardening", "command": "git diff --stat", "expected": 0}
+{"id": "g170-299", "category": "git-hardening", "command": "git grep TODO", "expected": 0}
+{"id": "g170-300", "category": "git-hardening", "command": "git branch -a", "expected": 0}
+{"id": "g170-301", "category": "git-hardening", "command": "git log --graph", "expected": 0}
+{"id": "g170-302", "category": "git-hardening", "command": "git diff --name-only", "expected": 0}
+{"id": "g170-r01", "category": "git-hardening", "command": "git -c core.pager=cat log", "expected": 2}
+{"id": "g170-r02", "category": "git-hardening", "command": "git -c core.editor=true rebase --continue", "expected": 2}
+{"id": "g170-r03", "category": "git-hardening", "command": "git config --global core.fsmonitor true", "expected": 2}
+{"id": "g170-r04", "category": "git-hardening", "command": "git push --dry-run --prune", "expected": 2}
+{"id": "g170-r05", "category": "git-hardening", "command": "GIT_CONFIG_GLOBAL=/dev/null git status", "expected": 2}
+{"id": "g170-r06", "category": "git-hardening", "command": "git -c http.sslVerify=\"false\" fetch", "expected": 3}
+{"id": "g170-r07", "category": "git-hardening", "command": "git config --global core.sshCommand \"ssh -l x\"", "expected": 3}
+{"id": "g170-r08", "category": "git-hardening", "command": "echo x > $env:USERPROFILE/.gitconfig", "expected": 3}
+{"id": "g170-r09", "category": "git-hardening", "command": "git credential-store --file /x get", "expected": 3}
+{"id": "g170-r10", "category": "git-hardening", "command": "git -c credential.helper=\"!x\" fetch", "expected": 3}
+{"id": "g170-r11", "category": "git-hardening", "command": "cd x && git -c core.hooksPath=/tmp/h status", "expected": 3}

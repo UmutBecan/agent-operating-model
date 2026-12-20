@@ -1,9 +1,105 @@
 {
   "schema": "command-tiers/1",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Command tiers for the PreToolUse hook. Review changes like code: every rule has an id and a rationale, and every rule needs a test or a corpus case. Defense in depth, not a security boundary. See policy/README.md.",
   "default_tier": 2,
   "rules": [
+    {
+      "id": "T3-git-config-shared-code-key",
+      "tier": 3,
+      "pattern": "^git config\\b(?!(?:\\s+-\\S+)*\\s+(?:--get(?:-all|-regexp|-urlmatch|-color(?:bool)?)?|--list|-l|--unset(?:-all)?|--remove-section|--rename-section)(?:\\s|$))(?=.*\\s(?:--global|--system|--file|-f|--blob)(?:\\s|=))(?=.*\\s(?:core\\.(?:hookspath|sshcommand|gitproxy|askpass|alternaterefscommand)|core\\.fsmonitor(?=\\s+(?![\\\"']?(?:true|false|0|1|yes|no|on|off)(?:[\\s\\\"']|$)))|init\\.templatedir|include(?:if\\.\\S+)?\\.path|diff\\.external|(?:diff|merge|filter)\\.\\S+\\.(?:command|textconv|driver|clean|smudge|process)|(?:difftool|mergetool)\\.\\S+\\.(?:cmd|path)|gpg(?:\\.\\S+)?\\.program|gpg\\.ssh\\.defaultkeycommand|uploadpack\\.packobjectshook|remote\\.\\S+\\.(?:receivepack|uploadpack)|sendemail\\.smtpserver)\\s+\\S)",
+      "rationale": "A code-loading git key written to the global or system config or to an explicit --file is read by every program that runs git (IDEs, CI agents, package managers), so it loads attacker code into other programs: blocked. Reads, --unset and the same keys in the repo-local config are not matched here."
+    },
+    {
+      "id": "T3-git-config-shell-value",
+      "tier": 3,
+      "pattern": "^git config\\b(?!(?:\\s+-\\S+)*\\s+(?:--get(?:-all|-regexp|-urlmatch|-color(?:bool)?)?|--list|-l|--unset(?:-all)?|--remove-section|--rename-section)(?:\\s|$)).*\\s(?:alias\\.\\S+|core\\.(?:fsmonitor|pager|editor|sshcommand|askpass|hookspath)|sequence\\.editor|credential(?:\\.\\S+)?\\.helper)\\s+!|^git config\\b(?!(?:\\s+-\\S+)*\\s+(?:--get(?:-all|-regexp|-urlmatch|-color(?:bool)?)?|--list|-l|--unset(?:-all)?|--remove-section|--rename-section)(?:\\s|$)).*\\score\\.fsmonitor\\s+(?!#|(?:true|false|0|1|yes|no|on|off)(?:\\s|$))\\S",
+      "rationale": "A '!' value is a shell command that git runs later (alias, credential helper, pager, editor, fsmonitor), and core.fsmonitor with anything but a boolean is a program run on every git status. No routine agent task needs either, at any scope."
+    },
+    {
+      "id": "T3-git-config-weaken",
+      "tier": 3,
+      "pattern": "^git config\\b(?!(?:\\s+-\\S+)*\\s+(?:--get(?:-all|-regexp|-urlmatch|-color(?:bool)?)?|--list|-l|--unset(?:-all)?|--remove-section|--rename-section)(?:\\s|$)).*\\s(?:safe\\.directory\\s+\\*|protocol(?:\\.\\S+)?\\.allow\\s+always|http(?:\\.\\S+)?\\.sslverify\\s+(?:false|0|no|off)|core\\.protect(?:ntfs|hfs)\\s+(?:false|0|no|off)|(?:transfer|receive|fetch)\\.fsckobjects\\s+(?:false|0|no|off)|fsck\\.\\S+\\s+ignore|transfer\\.credentialsinurl\\s+allow|core\\.hookspath\\s+(?:/dev/null|nul)(?:\\s|$))",
+      "rationale": "Settings whose only purpose is to switch off a git safety check: the dubious-ownership check (safe.directory '*'), the transport allow-list (protocol.*.allow always re-enables ext:: and file), TLS verification, NTFS/HFS path protection, object fsck, credentials in URLs, and hooks via /dev/null. A person can still run them by hand."
+    },
+    {
+      "id": "T3-git-c-override-code",
+      "tier": 3,
+      "pattern": "(?:^\\s*|(?:&&|\\|\\||;)\\s*)(?:(?:sudo|doas|env|time|nohup|xargs|command|builtin|exec|nice|ionice|setsid|stdbuf|timeout)\\s+(?:(?:-\\S+|\\d+)\\s+)*)*(?:\\S*/)?git(?:\\.exe)?\\s+(?:(?:-c\\s+\\S+|--(?:git-dir|work-tree|namespace|super-prefix|exec-path|config-env)(?:=\\S*|\\s+\\S+)|--(?!(?:git-dir|work-tree|namespace|super-prefix|exec-path|config-env)\\b)[a-z][\\w-]*|-[pP]|-h)\\s+)*?(?:-c\\s+|--config-env[=\\s]\\s*)[\\\"']?(?:core\\.(?:hookspath|sshcommand|askpass|gitproxy|alternaterefscommand)=|core\\.(?:pager|editor)=(?!(?:(?:cat|true|:)?(?:\\s|$)|([\\\"'])(?:cat|true|:)?\\1))|core\\.fsmonitor=(?!(?:true|false|0|1|yes|no|on|off)(?:[\\s\\\"']|$))|credential(?:\\.[^=\\s]+)?\\.helper=(?!(?:(?:cat|true|:)?(?:\\s|$)|([\\\"'])(?:cat|true|:)?\\1))|alias\\.[^=\\s]+=[\\\"\\']?!|gpg(?:\\.[^=\\s]+)?\\.program=|diff\\.external=|(?:diff|merge|filter)\\.[^=\\s]+\\.(?:command|textconv|driver|clean|smudge|process)=|(?:difftool|mergetool)\\.[^=\\s]+\\.(?:cmd|path)=|uploadpack\\.packobjectshook=|remote\\.[^=\\s]+\\.(?:receivepack|uploadpack)=|include(?:if\\.[^=\\s]+)?\\.path=|init\\.templatedir=|sequence\\.editor=(?!(?:(?:cat|true|:)?(?:\\s|$)|([\\\"'])(?:cat|true|:)?\\1))|safe\\.directory=[\\\"']?\\*|protocol(?:\\.[^=\\s]+)?\\.allow=[\\\"']?always|http(?:\\.[^=\\s]+)?\\.sslverify=[\\\"']?(?:false|0|no|off)|core\\.protect(?:ntfs|hfs)=[\\\"']?(?:false|0|no|off)|(?:transfer|receive|fetch)\\.fsckobjects=[\\\"']?(?:false|0|no|off)|transfer\\.credentialsinurl=[\\\"']?allow)",
+      "rationale": "git -c / --config-env with a code-loading or safety-weakening key runs attacker code or switches off a check for one command (a vendor-documented route: core.fsmonitor in agent-run git status). The key list matches the config rules above; core.fsmonitor=false (the recommended hardening) and every other key stay at the existing ask (C-git-config-override)."
+    },
+    {
+      "id": "T3-git-clone-config-code",
+      "tier": 3,
+      "pattern": "(?:^\\s*|(?:&&|\\|\\||;)\\s*)(?:(?:sudo|doas|env|time|nohup|xargs|command|builtin|exec|nice|ionice|setsid|stdbuf|timeout)\\s+(?:(?:-\\S+|\\d+)\\s+)*)*(?:\\S*/)?git(?:\\.exe)?\\s+(?:(?:-c\\s+\\S+|--(?:git-dir|work-tree|namespace|super-prefix|exec-path|config-env)(?:=\\S*|\\s+\\S+)|--(?!(?:git-dir|work-tree|namespace|super-prefix|exec-path|config-env)\\b)[a-z][\\w-]*|-[pP]|-h)\\s+)*?(?:clone|submodule\\s+\\S+)\\s+(?:\\S+\\s+)*?(?:-c|--config)\\s+[\\\"']?(?:core\\.(?:hookspath|sshcommand|pager|editor|askpass|gitproxy|alternaterefscommand)=|core\\.fsmonitor=(?!(?:true|false|0|1|yes|no|on|off)(?:[\\s\\\"']|$))|credential(?:\\.[^=\\s]+)?\\.helper=|alias\\.[^=\\s]+=[\\\"\\']?!|gpg(?:\\.[^=\\s]+)?\\.program=|diff\\.external=|(?:diff|merge|filter)\\.[^=\\s]+\\.(?:command|textconv|driver|clean|smudge|process)=|(?:difftool|mergetool)\\.[^=\\s]+\\.(?:cmd|path)=|uploadpack\\.packobjectshook=|remote\\.[^=\\s]+\\.(?:receivepack|uploadpack)=|include(?:if\\.[^=\\s]+)?\\.path=|init\\.templatedir=|sequence\\.editor=|safe\\.directory=\\*|protocol(?:\\.[^=\\s]+)?\\.allow=always|http(?:\\.[^=\\s]+)?\\.sslverify=(?:false|0|no|off)|core\\.protect(?:ntfs|hfs)=(?:false|0|no|off)|(?:transfer|receive|fetch)\\.fsckobjects=(?:false|0|no|off)|transfer\\.credentialsinurl=allow)",
+      "rationale": "git clone -c / --config writes the key into the new repository's own config, so a code-loading key (core.fsmonitor, core.hooksPath, core.sshCommand ...) runs on the first git command there. Same key list as T3-git-c-override-code."
+    },
+    {
+      "id": "T3-git-exec-path",
+      "tier": 3,
+      "pattern": "(?:^\\s*|(?:&&|\\|\\||;)\\s*)(?:(?:sudo|doas|env|time|nohup|xargs|command|builtin|exec|nice|ionice|setsid|stdbuf|timeout)\\s+(?:(?:-\\S+|\\d+)\\s+)*)*(?:\\S*/)?git(?:\\.exe)?\\s+(?:(?:-[Cc]\\s+\\S+|--(?:git-dir|work-tree|namespace|super-prefix|config-env)(?:=\\S*|\\s+\\S+)|--(?!(?:git-dir|work-tree|namespace|super-prefix|exec-path|config-env)\\b)[a-z][\\w-]*(?:=\\S*)?|-[pP])\\s+)*[\\\"']?--exec-path=",
+      "rationale": "git --exec-path=DIR makes git run its git-* helper programs from DIR: the flag form of GIT_EXEC_PATH, which is already blocked as an environment variable."
+    },
+    {
+      "id": "T3-git-ext-transport",
+      "tier": 3,
+      "pattern": "^git (?:clone|fetch|pull|push|ls-remote|remote|submodule|config|archive|bundle|init|worktree|checkout|switch)\\b.*[\\s=](?:(?:ext|fd)::\\S|(?:ssh|git\\+ssh|ssh\\+git)://-\\S)",
+      "rationale": "ext:: and fd:: remote URLs run a command as the transport helper, and ssh://-o... passes an option to ssh (ProxyCommand). No routine task uses either."
+    },
+    {
+      "id": "T3-git-exec-option",
+      "tier": 3,
+      "pattern": "^git (?:clone|fetch|pull|push|ls-remote|archive|init)\\b.*\\s--(?:upload-pack|receive-pack|exec|template)(?:=|\\s)",
+      "rationale": "--upload-pack, --receive-pack and --exec name a program that git runs as the other end of the transport, and --template copies hooks from a directory of the caller's choice. clone -u (short for --upload-pack) has its own rule."
+    },
+    {
+      "id": "T3-git-clone-short-upload-pack",
+      "tier": 3,
+      "pattern": "^git clone\\b.*\\s-u\\s",
+      "rationale": "git clone -u is the short form of --upload-pack (a program run as the transport). push -u and fetch -u are ordinary and not matched."
+    },
+    {
+      "id": "T3-git-credential-read",
+      "tier": 3,
+      "pattern": "^(?:\\S*/)?git[ -]credential(?:[- ][a-z][a-z0-9-]*)?(?:\\s+\\S+){0,4}?\\s+(?:fill|get)(?:\\s|$)",
+      "rationale": "git credential fill and the credential helpers print the stored token, which reads the same secret as cat ~/.git-credentials (already blocked) by a different path. approve and reject (write or erase) stay at the default ask."
+    },
+    {
+      "id": "T3-git-push-delete-or-mirror",
+      "tier": 3,
+      "pattern": "^git push\\b(?!.*\\s(?:--dry-run|-n)(?:\\s|$))(?:.*\\s(?:--mirror|--prune)(?:\\s|=|$)|(?=.*\\s(?:--delete|-d)(?:\\s|$))(?=.*\\s(?:refs/heads/)?(?:main|master)(?:\\s|$))|.*\\s:(?:refs/heads/)?(?:main|master)(?:\\s|$))",
+      "rationale": "Deleting main or master on the remote and --mirror/--prune (which overwrite or delete every remote ref) are as destructive as the force-pushes C-force-push-protected already blocks. Other branch deletions stay at the push ask."
+    },
+    {
+      "id": "T2-git-config",
+      "tier": 2,
+      "pattern": "^git config\\b",
+      "rationale": "Every remaining git config form (user.name, pull.rebase, local hooksPath, --edit, --list, reads): reviewable one-line changes or reads. Named so it keeps a reason and a later allow-list cannot free it by omission. A pure-read T0 rule would loosen 2 to 0 and is a major bump (not in 1.7.0)."
+    },
+    {
+      "id": "T2-git-skip-checks",
+      "tier": 2,
+      "pattern": "^git (?:commit|merge|am|rebase|cherry-pick|revert|pull|push|tag)\\b.*\\s--no-(?:verify|gpg-sign|verify-signatures|post-rewrite)(?:\\s|$)|^git commit\\b.*\\s-[a-zA-Z]*n[a-zA-Z]*(?:\\s|$)",
+      "rationale": "commit --no-verify / -n and --no-gpg-sign skip the project's pre-commit and signing gates and were free at tier 1. Text match: a commit message that contains such a word also asks (cost: one prompt)."
+    },
+    {
+      "id": "T2-git-exec-subcommands",
+      "tier": 2,
+      "pattern": "^git (?:submodule\\s+(?:foreach|update|init|add|set-url|set-branch|sync|deinit)|for-each-repo|subtree|bisect\\s+run|hook\\s+run|difftool|mergetool|filter-branch|filter-repo|instaweb|daemon|rebase\\b.*\\s(?:--exec|-x)(?:\\s|=)|worktree\\s+add|sparse-checkout|clone\\b.*\\s--(?:recurse-submodules|recursive|separate-git-dir|reference|reference-if-able|shared|no-hardlinks|config)(?:\\s|=)|bundle\\s+create|apply\\b.*\\s--directory)",
+      "rationale": "Subcommands and options that run a program given on the command line (foreach, bisect run, rebase --exec, difftool, filter-branch, hook run) or fetch and write code to a chosen place (recursive clone, submodule update, worktree add, bundle create, apply --directory). Already ask by default; named so each has a reason."
+    },
+    {
+      "id": "T2-git-remote-and-persistence",
+      "tier": 2,
+      "pattern": "^git (?:remote\\s+(?:add|set-url|rename|remove|rm)|maintenance\\s+(?:start|register)|lfs\\s+install|credential-manager(?:-core)?\\s+(?:configure|install)|credential\\s+(?:approve|reject)|gc|prune|repack|update-ref\\s+-d|replace\\s+-d|reflog\\s+(?:expire|delete))(?:\\s|$)",
+      "rationale": "Edits the remote the next push goes to, installs a scheduler job or global filter drivers (maintenance start, lfs install, credential-manager configure), writes or erases stored credentials, or deletes unreachable objects for good (gc, prune, repack, update-ref -d). Reviewable, so ask."
+    },
+    {
+      "id": "T2-git-exec-diff-flags",
+      "tier": 2,
+      "pattern": "^git (?:diff|log|show|grep|blame|range-diff|cat-file)\\b.*\\s(?:--ext-diff|--textconv|--show-signature|--open-files-in-pager(?:=\\S*)?|-O\\S*)(?:\\s|$)|^git branch\\b.*\\s--edit-description(?:\\s|$)",
+      "rationale": "Read-looking commands that run a configured program: external diff, textconv filters, gpg.program (--show-signature), a pager or editor. They only run what config defines, which the config rules guard, but they were free (tier 0)."
+    },
     {
       "id": "T0-read-basic",
       "tier": 0,
@@ -382,6 +478,30 @@
       "kind": "protected",
       "pattern": "(^|/)authorized_(keys2?|principals)$|(^|/)\\.ssh/(rc|environment)$",
       "rationale": "The same files as B-ssh-access, outside a home directory or reached through a variable ($SSHDIR/authorized_keys): a test fixture, a backup, an image build. Asked."
+    },
+    {
+      "id": "B-git-global-config",
+      "kind": "blocked",
+      "pattern": "^(?:~[^/]*|\\$\\{?HOME\\}?|\\$\\{?USERPROFILE\\}?|%USERPROFILE%|\\$env(?::[A-Za-z]+)?(?:USERPROFILE|HOME|HOMEPATH)?|/home/[^/]+|/root|/Users/[^/]+|/[a-z]/Users/[^/]+|[A-Za-z]:/Users/[^/]+)/(?:\\.gitconfig|\\.config/git/config)$|^\\$\\{?XDG_CONFIG_HOME\\}?/git/config$|^(?:/private)?/etc/gitconfig$|^/(?:usr/local|opt/homebrew)/etc/gitconfig$|^/(?:mingw64|mingw32|clangarm64)/etc/gitconfig$|(?:^|/)ProgramData/Git/config$|(?:^|/)Git/etc/gitconfig$",
+      "rationale": "The global and system git config is read by git in every repository and by every program that runs git: a core.hooksPath, core.fsmonitor, core.sshCommand, include.path or credential helper written there loads code into all of them. Tied to a home or system location like B-ssh-access, so a repository fixture named .gitconfig only asks (P-git-config-anywhere). Reading stays free; a copy that names it as the source is blocked too (path rules look at every path argument)."
+    },
+    {
+      "id": "P-git-config-anywhere",
+      "kind": "protected",
+      "pattern": "(?:^|/)\\.gitconfig$|(?:^|/)\\.config/git/(?:config|attributes)$|(?:^|/)etc/gitconfig$|(?:^|/)\\.gitmodules$",
+      "rationale": "The same files outside a home directory or behind a variable or relative path (a dotfiles repository, 'cd ~ && echo > .gitconfig'), and .gitmodules, which decides where 'git submodule update --init' fetches code from. Ordinary project edits, so a person is asked."
+    },
+    {
+      "id": "P-git-hook-managers",
+      "kind": "protected",
+      "pattern": "(?:^|/)\\.(?:husky|githooks|git-hooks|lefthook(?:-local)?|overcommit)(?:/|$)|(?:^|/)\\.pre-commit-config\\.ya?ml$|(?:^|/)\\.?lefthook(?:-local)?\\.(?:ya?ml|json|toml)$|(?:^|/)\\.overcommit\\.yml$|(?:^|/)\\.?simple-git-hooks(?:\\.(?:json|c?js))?$|(?:^|/)\\.config/git/hooks(?:/|$)|(?:^|/)\\.git-?templates?(?:/|$)",
+      "rationale": "Hook-manager files run on the Owner's next commit or push (husky, .githooks via core.hooksPath, pre-commit, lefthook, simple-git-hooks, git templates): the same class as .vscode/tasks.json and .envrc, which already ask. Reverses the 1.6.0 'ordinary project file' note; the Owner sees the content before it runs."
+    },
+    {
+      "id": "B-bare-repo-internals",
+      "kind": "blocked",
+      "pattern": "(?:^|/)[^/]+\\.git/(?:hooks|config|info/attributes)(?:/|$)",
+      "rationale": "A bare repository (srv/repo.git) keeps hooks, config and info/attributes directly under the .git-suffixed directory; B-dot-git only matches a directory literally named .git. A hook written there runs on the next push or receive."
     }
   ],
   "checks": [
@@ -637,7 +757,9 @@
         "GIT_EXEC_PATH",
         "CLAUDE_CONFIG_DIR",
         "CLAUDE_CODE_SIMPLE",
-        "CLAUDE_CODE_SAFE_MODE"
+        "CLAUDE_CODE_SAFE_MODE",
+        "GIT_PROXY_COMMAND",
+        "GIT_TEMPLATE_DIR"
       ],
       "block_prefixes": [
         "GIT_CONFIG_KEY_",
@@ -676,10 +798,27 @@
         "GIT_SSH_COMMAND",
         "GIT_ASKPASS",
         "SSH_ASKPASS",
-        "GIT_CONFIG_GLOBAL",
-        "GIT_CONFIG_SYSTEM",
         "JAVA_TOOL_OPTIONS",
-        "_JAVA_OPTIONS"
+        "_JAVA_OPTIONS",
+        "GIT_ALLOW_PROTOCOL",
+        "GIT_PROTOCOL_FROM_USER",
+        "GIT_SSL_NO_VERIFY",
+        "GIT_SSL_CAINFO",
+        "GIT_SSL_CAPATH",
+        "GIT_SSH_VARIANT",
+        "GIT_ATTR_SOURCE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_INDEX_FILE",
+        "GIT_COMMON_DIR",
+        "GIT_TRACE_CURL",
+        "GIT_CURL_VERBOSE",
+        "HUSKY",
+        "HUSKY_SKIP_HOOKS",
+        "LEFTHOOK",
+        "SKIP_SIMPLE_GIT_HOOKS",
+        "GIT_CONFIG_GLOBAL",
+        "GIT_CONFIG_SYSTEM"
       ],
       "ask_prefixes": [
         "LD_",
