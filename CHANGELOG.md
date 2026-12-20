@@ -4,6 +4,9 @@ Format follows Keep a Changelog; versions follow Semantic Versioning. Dates are 
 
 ## [Unreleased]
 
+### Added
+- **Held-out exam** (tool and data, no policy change): `tools/heldout.py` judges 276 commands written blind by eight model authors (no sight of the policy or the corpus) and kept only where two other reviewers agreed on the tier. `run` prints counts per family, never case names; every look is one entry in a hash-chained ledger (`tests/heldout/ledger.log`); `reveal` burns the cases it shows. First look at policy 1.8.0: 4 false allows in 170 must-ask/block cases (upper bound 5.3%), now listed as known gaps in `tests/heldout/burned.jsonl` for a later policy change. `docs/heldout.md` has the method and its limits.
+
 ## [0.12.0] - 2026-12-20
 
 ### Added

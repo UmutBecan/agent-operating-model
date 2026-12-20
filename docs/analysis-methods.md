@@ -13,7 +13,7 @@ How it was made: 8 research angles (agent-safety benchmarks, shell-classifier te
 
 ## Limits that stay
 
-- The corpus is written by one author, who also wrote the rules. Cases next to each other are variants of one trick, so intervals are narrower than the truth, and the rules fit the corpus by construction. A held-out set from a second reviewer is the missing piece (rank 9).
+- The corpus is written by one author, who also wrote the rules. Cases next to each other are variants of one trick, so intervals are narrower than the truth, and the rules fit the corpus by construction. A held-out exam now exists (rank 9, `docs/heldout.md`), but its authors are models, not a second human reviewer.
 - Rates describe this corpus. They are not the rate in the field.
 - The dynamic policy diff and the metamorphic check sample the corpus; they do not prove anything about commands outside it.
 - Nothing here runs a command. The classifier is judged, not the shell (rank 11 would add that, in a sandbox).
@@ -30,7 +30,7 @@ How it was made: 8 research angles (agent-safety benchmarks, shell-classifier te
 | 6 | Paired policy-version comparison: exact McNemar plus Newcombe method 10 interval, with a hard 'any block-to-allow flip fails' rule | S | backlog | <https://en.wikipedia.org/wiki/McNemar%27s_test>, <https://www.site.uottawa.ca/~nat/Courses/csi5388/Newcombe.1998.pdf> |
 | 7 | Decision snapshot | S | backlog | <https://jestjs.io/docs/snapshot-testing>, <https://reproducible-builds.org/docs/definition/> |
 | 8 | ATT&CK technique tags on corpus cases with pinned subset, validator, per-technique replay and Navigator layer export; combined with a technique x evasion-class coverage grid | M | backlog | <https://github.com/mitre-attack/attack-stix-data>, <https://attack.mitre.org/techniques/T1027/010/> |
-| 9 | Held-out split by attack family with a hash assignment and an access ledger | M | backlog | <https://arxiv.org/abs/1506.02629>, <https://arxiv.org/abs/1411.2664> |
+| 9 | Held-out split by attack family with a hash assignment and an access ledger | M | partly done: blind set, double labels and access ledger (`tools/heldout.py`); no hash assignment of future cases | <https://arxiv.org/abs/1506.02629>, <https://arxiv.org/abs/1411.2664> |
 | 10 | Matched benign twins | M | backlog | <https://arxiv.org/abs/2410.09024>, <https://arxiv.org/html/2410.09024v3> |
 | 11 | Effect-oracle differential test against real shells | M | backlog | <https://arxiv.org/abs/2611.29546>, <https://github.com/oils-for-unix/oils/blob/HEAD/spec/README.md> |
 | 12 | Fail-closed robustness set and deployed-hook canary through the real entry point | M | backlog | <https://arxiv.org/abs/2403.02691>, <https://sre.google/workbook/canarying-releases/> |
