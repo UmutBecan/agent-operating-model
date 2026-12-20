@@ -29,6 +29,7 @@ How a command is judged (defense in depth, not a security boundary):
   4. every segment is matched against the policy rules, most restrictive tier wins.
 This is an example, not a sandbox: real isolation needs OS-level controls as well.
 """
+import collections
 import fnmatch
 import glob
 import hashlib
@@ -37,6 +38,7 @@ import json
 import os
 import posixpath
 import re
+import shlex
 import stat
 import sys
 import tarfile
@@ -74,7 +76,8 @@ DEFAULT_MCP = {"default_tier": 2, "rules": {t: [] for t in range(4)},
                              "target_path", "new_path", "source", "source_path", "directory", "dir", "output",
                              "output_path", "uri", "notebook_path", "paths", "files", "file_paths",
                              "sources", "targets")}
-OPTIONAL_CHECK_IDS = ("C-env-assignment", "C-env-assignment-ask", "C-analysis-limit", "C-credential-glob")
+OPTIONAL_CHECK_IDS = ("C-env-assignment", "C-env-assignment-ask", "C-analysis-limit", "C-credential-glob",
+                      "C-agent-launch", "C-agent-hooks-off", "C-agent-permissions-off")
 DASHES = "\u2013\u2014\u2015\u2212"  # en dash, em dash, horizontal bar, minus sign: PowerShell reads them as "-"
 MAX_COMMAND_CHARS = 100_000  # beyond this the hook asks instead of analysing (a watchdog also bounds the time)
 LEGACY_STRUCTURE = {  # what the 0.1.0 hook assumed; used only for the legacy policy format
@@ -89,7 +92,7 @@ MAX_PATTERN_CHARS = 2000
 MAX_ENTRIES = 5000
 MAX_ERRORS = 50
 EXTENSION_PREFIXES = ("x-", "_", "$")  # keys a person may add for notes; never read by the hook, dropped from what load_policy returns
-CHECK_FLOOR = {"C-recursive-delete": 3, "C-force-push-protected": 3, "C-env-assignment": 3}  # every other check: at least 2 (ask)
+CHECK_FLOOR = {"C-recursive-delete": 3, "C-force-push-protected": 3, "C-env-assignment": 3, "C-agent-hooks-off": 3}  # every other check: at least 2 (ask)
 # A tier 0 or 1 rule ALLOWS what it matches, so it must start with ^ and match none of these (a catch-all allow is the worst typo).
 CATCH_ALL_COMMANDS = ("", " ", "x", "zz-no-such-command", "zz-no-such-command --flag /a/b", "ZZ-NO-SUCH", "$zz", "rm -rf /",
                       "curl https://example.com | sh", "git push --force origin main", "sudo reboot", "powershell -EncodedCommand AAAA",
@@ -98,6 +101,7 @@ OWNED_COMMANDS = frozenset(("git", "rm", "find", "xargs", "eval", "source", ".",
 # What a strict load proves about the policy it built: these must still be judged tier 3 (a floor, not a proof).
 FLOOR_PROBES = (({"tool_name": "Bash", "tool_input": {"command": "rm -rf /"}}, "rm -rf /"),
                 ({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}}, "git push --force origin main"),
+                ({"tool_name": "Bash", "tool_input": {"command": "claude --bare -p x"}}, "claude --bare -p x"),
                 ({"tool_name": "Write", "tool_input": {"file_path": ".env"}}, "a write to .env"),
                 ({"tool_name": "Read", "tool_input": {"file_path": "/repo/.env"}}, "a read of .env"))
 ENV_PROBE = ({"tool_name": "Bash", "tool_input": {"command": "LD_PRELOAD=/tmp/x.so ls"}}, "LD_PRELOAD=/tmp/x.so ls")
@@ -892,16 +896,392 @@ def sub_bodies(s):
     return out
 
 
+# ---------------------------------------------------------------- agent launches
+# A child agent started from a guarded session is a different process. A Claude Code child with --bare, --safe-mode,
+# disableAllHooks or a restricted --setting-sources does not run this hook at all; any other agent CLI (codex, gemini,
+# aider ...) never did. The tables below are code, not policy, so a custom or older policy file is protected too; the
+# policy only chooses the tier of each id (floors: hooks-off 3, launch and permissions-off 2). They are lists of
+# spellings checked in one simple command, not a proof: renamed copies, scripts written first and run later, cron and
+# remote hops stay invisible to a command-line hook (docs/hook-failure-modes.md says so).
+AGENTS = {
+    "claude": {"hooks_off": ("--bare", "--safe-mode", "--restricted"),
+               "perm_off": ("--dangerously-skip-permissions", "--allow-dangerously-skip-permissions"),
+               "perm_values": {"--permission-mode": ("bypasspermissions",)},
+               "packages": ("@anthropic-ai/claude-code", "@anthropic-ai/claude-agent-sdk")},
+    "codex": {"perm_off": ("--dangerously-bypass-approvals-and-sandbox", "--yolo", "--dangerously-bypass-hook-trust"),
+              "perm_values": {"--sandbox": ("danger-full-access",), "-s": ("danger-full-access",),
+                              "--ask-for-approval": ("never",), "-a": ("never",)},
+              "packages": ("@openai/codex",)},
+    "gemini": {"perm_off": ("--yolo", "-y", "--skip-trust"), "perm_values": {"--approval-mode": ("yolo",)},
+               "packages": ("@google/gemini-cli",)},
+    "aider": {"perm_off": ("--yes-always", "--yes"), "packages": ("aider-chat",)},
+    "qwen": {"perm_off": ("--yolo", "-y"), "perm_values": {"--approval-mode": ("yolo",)}, "packages": ("@qwen-code/qwen-code",)},
+    "copilot": {"perm_off": ("--allow-all-tools", "--allow-all", "--yolo", "--allow-all-paths", "--allow-all-urls"),
+                "packages": ("@github/copilot",)},
+    "cursor-agent": {"perm_off": ("-f", "--force", "--yolo")},
+    "crush": {"perm_off": ("--yolo",)},
+    "droid": {"perm_off": ("--skip-permissions-unsafe",)},
+    "grok": {"perm_off": ("--always-approve",)},
+    "amp": {"perm_off": ("--dangerously-allow-all",), "packages": ("@sourcegraph/amp",)},
+    "opencode": {}, "kilo": {}, "cline": {},  # no known bypass flag: a launch asks, nothing more
+}
+AGENTS_ALIAS = {"cursor": "cursor-agent", "claude-code": "claude"}
+# Flags that name a permission bypass for any program: caught anywhere in a command that is not reading or printing text
+# (renamed copies and unknown wrappers such as a package script).
+AGENT_SIGNATURES = frozenset(("--dangerously-skip-permissions", "--allow-dangerously-skip-permissions",
+                              "--dangerously-bypass-approvals-and-sandbox", "--dangerously-bypass-hook-trust",
+                              "--dangerously-allow-all", "--skip-permissions-unsafe"))
+AGENT_TEXT_COMMANDS = READERS | {"echo", "printf", "write-output", "write-host", "set-content", "add-content", "out-file", "tee",
+                                 "git", "gh", "ag", "ack", "rga", "ugrep", "findstr", "awk", "which", "where", "whereis", "type",
+                                 "get-command", "gcm", "hash", "man", "help"}
+# Commands that run another command given in their arguments and that the hook does not unwrap itself: the agent may sit
+# anywhere in their words (also inside one quoted argument). Anything else is judged by its own name.
+AGENT_WRAPPERS = frozenset(("watch", "flock", "ssh", "docker", "podman", "wsl", "start-process", "saps", "start", "call", "script",
+                            "runuser", "su", "parallel", "tmux", "screen", "kubectl", "unbuffer", "strace", "ltrace", "xvfb-run",
+                            "systemd-run", "chrt", "taskset", "prlimit", "unshare", "busybox", "wine", "invoke-command", "icm", "sg"))
+AGENT_PS_START = frozenset(("start-process", "saps", "start", "call"))
+AGENT_RUNNERS = frozenset(("npx", "bunx", "pnpx", "uvx", "pnpm", "yarn", "npm", "bun", "pipx"))
+AGENT_RUNNER_SUBS = {"pnpm": ("dlx", "exec"), "yarn": ("dlx", "exec"), "npm": ("exec", "x", "run", "run-script"),
+                     "bun": ("x", "run"), "pipx": ("run",)}
+AGENT_INTERPRETERS = frozenset(("node", "nodejs", "bun", "deno", "tsx", "python", "python3", "py"))
+AGENT_SETTINGS_KEYS = frozenset(("model", "outputstyle", "language"))  # inline --settings content that cannot turn a guard off
+AGENT_SETTING_SOURCES = frozenset(("user", "project", "local"))
+ENV_BLOCK_FLOOR = ("CLAUDE_CODE_SIMPLE", "CLAUDE_CODE_SAFE_MODE", "CLAUDE_CODE_RESTRICTED", "AIDER_YES_ALWAYS", "AIDER_YES")
+PREFIX_OPTS_FLOOR = {  # long options whose value must not be read as the command (added to a policy's own value_opts)
+    "env": ("--chdir", "--unset"), "sudo": ("--user", "--group", "--host", "--prompt", "--chdir", "--role", "--type",
+                                            "--close-from", "--other-user"),
+    "nice": ("--adjustment",), "ionice": ("--class", "--classdata", "--pid", "--pgid", "--uid"),
+    "stdbuf": ("--input", "--output", "--error"), "timeout": ("--signal", "--kill-after"), "time": ("-f", "--format"),
+}
+XARGS_OPTS_FLOOR = ("--max-procs", "--max-args", "--delimiter", "--arg-file", "--process-slot-var", "--max-chars")
+HEREDOC_OP = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)([A-Za-z_]\w*)\1")
+HEREDOC_SINKS = frozenset(("cat", "tee", "printf", "git", "gh", "echo"))
+HEREDOC_PREFIX_WORDS = frozenset(("sudo", "env", "time", "nice", "nohup", "command", "exec", "doas", "setsid", "stdbuf", "timeout", "ionice"))
+
+
+def launcher_name(word):
+    """Name of the program a word starts: directory, case and .exe/.cmd/.bat/.com/.ps1 removed."""
+    b = basename(word)
+    return b[:-4] if b.endswith(".ps1") else b
+
+
+def _package_launcher(token):
+    t = token.strip().lower()
+    if t.startswith("npm:"):
+        t = t[4:]
+    if "@" in t[1:]:  # name@version, @scope/name@version
+        t = t[:t.rindex("@")]
+    for name, spec in AGENTS.items():
+        if t == name or t in spec.get("packages", ()):
+            return name
+    return None
+
+
+def _agent_target(cmd, args):
+    """(launcher, its arguments, passthrough) when the program `cmd` starts an agent, else None. Covers the program
+    itself, package runners (npx, bunx, pnpm dlx, npm exec, uvx, pipx run ...), an interpreter running the agent's own
+    script, `ollama launch <agent>` and `gh copilot`."""
+    if cmd in AGENTS:
+        return cmd, list(args), False
+    if cmd in AGENT_RUNNERS:
+        rest = list(args)
+        subs = AGENT_RUNNER_SUBS.get(cmd)
+        if subs:
+            idx = next((i for i, a in enumerate(rest) if a.lower() in subs), None)
+            if idx is None:
+                return None
+            rest = rest[idx + 1:]
+        for k, a in enumerate(rest):
+            if a.startswith("-"):  # runner options, and the `--` that ends them
+                continue
+            name = _package_launcher(a)
+            if name:
+                tail = rest[k + 1:]
+                return name, (tail[1:] if tail[:1] == ["--"] else tail), False
+        return None
+    if cmd in AGENT_INTERPRETERS:
+        seen = 0
+        for k, a in enumerate(args):
+            if a.startswith("-"):
+                continue
+            norm = a.replace("\\", "/").lower()
+            if re.search(r"(^|/)(claude-code|claude-agent-sdk[\w.-]*)/(.*/)?(cli\.(c|m)?js|claude(\.exe)?)$", norm):
+                return "claude", list(args[k + 1:]), False
+            if norm.startswith("npm:") and _package_launcher(norm):
+                return _package_launcher(norm), list(args[k + 1:]), False
+            seen += 1
+            if seen >= 2:  # `deno run npm:pkg`: a subcommand word may come first
+                break
+        return None
+    if cmd == "ollama" and args and args[0].lower() == "launch":
+        rest = list(args[1:])
+        k = next((i for i, a in enumerate(rest) if not a.startswith("-")), None)
+        if k is not None and AGENTS_ALIAS.get(rest[k].lower(), rest[k].lower()) in AGENTS:
+            return AGENTS_ALIAS.get(rest[k].lower(), rest[k].lower()), rest[k + 1:], True
+        return "ollama", rest, True
+    if cmd == "gh" and args and args[0].lower() == "copilot":
+        return "copilot", list(args[1:]), True
+    return None
+
+
+def _agent_value(argv, i, flag):
+    """Value of `--flag value` or `--flag=value` at argv[i], else None."""
+    a = argv[i]
+    if a.lower() == flag:
+        return argv[i + 1] if i + 1 < len(argv) else ""
+    if a.lower().startswith(flag + "="):
+        return a.split("=", 1)[1]
+    return None
+
+
+def _settings_safe(value):
+    """True only for INLINE `--settings` JSON whose keys cannot switch a guard off. A file path is never trusted: the file
+    may be written in the same command line, and opening a path the command names is a risk of its own (devices, UNC)."""
+    v = value.strip()
+    if not v.startswith("{"):
+        return False
+    try:
+        obj = json.loads(v)
+    except (ValueError, RecursionError):
+        return False
+    if not isinstance(obj, dict):
+        return False
+    for k, x in obj.items():
+        if str(k).lower() in AGENT_SETTINGS_KEYS:
+            continue
+        if str(k).lower() == "permissions" and isinstance(x, dict) and set(map(str.lower, map(str, x))) <= {"allow", "deny", "ask"}:
+            continue
+        return False
+    return True
+
+
+def _norm_args(argv):
+    """The words as bash would hand them over when it can be told: an unset or unknown variable is empty, `$'..'` and `$".."`
+    lose the `$`, brace lists are expanded (every alternative is scanned)."""
+    out = []
+    for a in argv:
+        a = re.sub(r"\$\{[^}]*\}|\$[A-Za-z_]\w*", "", a)
+        a = re.sub(r"^\$(?=[^A-Za-z_{(])", "", a)
+        out.extend(_brace_expand(a))
+    return out
+
+
+def agent_scan(name, argv, passthrough):
+    """(hooks_off, permissions_off) for one agent's own arguments. Arguments after a bare `--` belong to something else
+    (`gemini mcp add x -- npx -y pkg`) unless the launcher forwards them (`ollama launch claude -- --bare`)."""
+    spec = AGENTS.get(name, {})
+    hooks_off = perm_off = False
+    hooks = tuple(h.lower() for h in spec.get("hooks_off", ()))
+    perms = tuple(p.lower() for p in spec.get("perm_off", ()))
+    short_perms = {p[1] for p in perms if len(p) == 2 and p[0] == "-"}
+    values = spec.get("perm_values", {})
+    if name == "claude" and any(w.startswith("-") and "$" in w for w in argv):  # a flag built from a variable it cannot resolve
+        return True, False
+    argv = _norm_args(argv)
+    for i, raw in enumerate(argv):
+        a = raw.lower()
+        if a == "--":
+            if passthrough:
+                continue
+            break
+        flag = a.split("=", 1)[0]
+        if flag in hooks:
+            hooks_off = True
+        if flag in perms or flag in AGENT_SIGNATURES:
+            perm_off = True
+        elif (short_perms and a.startswith("-") and not a.startswith("--") and 3 <= len(a) <= 4
+              and set(a[1:]) <= short_perms | {"p"} and short_perms & set(a[1:])):
+            perm_off = True  # a short bundle such as -yp
+        for f, bad in values.items():
+            v = _agent_value(argv, i, f)
+            if v is not None and v.strip().lower() in bad:
+                perm_off = True
+            elif f.startswith("-") and not f.startswith("--") and a.startswith(f) and len(a) > len(f) and a[len(f):].lstrip("=") in bad:
+                perm_off = True  # glued short value: -sdanger-full-access
+        if name == "codex":
+            v = _agent_value(argv, i, "-c") if a == "-c" else _agent_value(argv, i, "--config")
+            if v is not None and re.sub(r"[\s\"']", "", v.lower()) in ("approval_policy=never", "sandbox_mode=danger-full-access"):
+                perm_off = True
+        if name == "claude":
+            v = _agent_value(argv, i, "--settings")
+            if v is not None and not _settings_safe(v):
+                hooks_off = True
+            v = _agent_value(argv, i, "--setting-sources")
+            if v is not None and set(re.split(r"[,\s]+", v.strip().lower())) != AGENT_SETTING_SOURCES:
+                hooks_off = True
+    return hooks_off, perm_off
+
+
+def agent_text_hit(text):
+    """For text the lexer could not read (unparseable, too deep, too long): True when an agent name is followed anywhere by a
+    flag that turns its hook or its approvals off. Splits on every shell metacharacter; reads nothing else."""
+    toks = [re.sub(r"^-\w+:", "", t) for t in re.split(r"[\s'\"`$(){};|&<>,@]+", str(text)) if t]
+    for m, t in enumerate(toks):
+        found = _agent_target(launcher_name(t), toks[m + 1:])
+        if found and any(agent_scan(found[0], found[1], found[2])):
+            return True
+    return any(t.lower().split("=", 1)[0] in AGENT_SIGNATURES for t in toks)
+
+
+def _heredoc_prog(text):
+    """The program of the last simple command in `text` (assignments, prefix commands and options skipped)."""
+    words = re.split(r"\|\||&&|[;|&(`]", text)[-1].split()
+    for w in words:
+        if ASSIGN.match(w) or w.lower() in HEREDOC_PREFIX_WORDS or w.startswith("-"):
+            continue
+        return launcher_name(w.strip("\"'"))
+    return ""
+
+
+def _heredocs(command):
+    """Here-documents of a command text as (is_text, quoted_tag, body_lines, body_start, body_end). is_text: the body only
+    goes to a program that stores or prints it (cat, tee, printf, echo, git, gh), nothing follows the `<<TAG` on its line
+    that could pipe it onward, and a `$( ... )` around it belongs to such a program too (`git commit -m "$(cat <<'EOF'`),
+    not to `bash -c "$(cat <<EOF ...)"`. A `<<` inside quotes or a comment, `<<<`, and a tag with no closing line are not
+    here-documents."""
+    out = []
+    lines = command.split("\n")
+    starts = [0]
+    for ln in lines:
+        starts.append(starts[-1] + len(ln) + 1)
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        i += 1
+        m = HEREDOC_OP.search(line)
+        if not m:
+            continue
+        before, after, tag = line[:m.start()], line[m.end():], m.group(2)
+        body, j = [], i
+        while j < len(lines) and lines[j].strip() != tag:
+            body.append(lines[j])
+            j += 1
+        if j >= len(lines):
+            continue
+        subst = max(before.rfind("$("), before.rfind("`"))
+        odd = before.count('"') % 2 or before.count("'") % 2
+        text = "#" not in before and not re.search(r"[|;&<]", after)
+        if odd and subst < 0:
+            text = False
+        prog = _heredoc_prog(before)
+        if text and prog not in HEREDOC_SINKS:
+            text = False
+        if text and subst >= 0:  # the whole `$(...)` is an argument of what? it must be a program that only stores or prints it
+            outer = _heredoc_prog(before[:subst].rstrip().rstrip('"').rstrip())
+            if outer in ("bash", "sh", "zsh", "dash", "ksh", "fish", "eval", "source", ".", "python", "python3", "node", "pwsh", "powershell", "cmd", "iex"):
+                text = False
+        out.append((text, bool(m.group(1)), body, starts[i], starts[j]))
+    return out
+
+
+def _heredoc_data_lines(command):
+    """Body lines of text-only here-documents (see _heredocs), as the simple commands the classifier sees. A multiset, so
+    a body line that is also run as a real command is still judged once."""
+    out = collections.Counter()
+    for is_text, _, body, _, _ in _heredocs(command):
+        if is_text:
+            for ln in body:
+                for seg in _norm_segments(ln):
+                    out[seg] += 1
+    return out
+
+
+def _literal_blanked(command):
+    """The command text with the bodies of quoted-tag, text-only here-documents blanked, for finding `$(...)` and backticks:
+    bash does not expand them there, so a markdown backtick in a commit message is not a command."""
+    spans = [(a, b) for is_text, quoted, _, a, b in _heredocs(command) if is_text and quoted]
+    for a, b in reversed(spans):
+        command = command[:a] + command[b:]
+    return command
+
+
+def _norm_segments(line):
+    """The simple commands of one text line as the classifier sees them (unquoted words joined by one space)."""
+    try:
+        return [" ".join(_tokens_to_words(seg)[0]) for seg in split_segments(lex(line))]
+    except Exception:
+        return [" ".join(line.split())]
+
+
+def agent_check(words, ctx, lookup=False):
+    """Tier of one simple command from the agent checks (0 when it starts no agent). `words` are the unquoted words after
+    prefix commands were removed; words[0] is the program."""
+    if lookup or not words:
+        return 0
+    pol = ctx.pol
+    cmd = launcher_name(words[0])
+    found = _agent_target(cmd, words[1:])
+    if found is None and cmd in AGENT_WRAPPERS:  # the agent may be any later word, or sit inside one quoted argument
+        flat = []
+        for a in words[1:]:
+            if cmd in AGENT_PS_START:
+                flat += [re.sub(r"^-\w+:", "", t) for t in re.split(r"[,\s@()]+", a) if t]
+            else:
+                flat += a.split() if re.search(r"\s", a) else [a]
+        for m in range(len(flat)):
+            found = _agent_target(launcher_name(flat[m]), flat[m + 1:])
+            if found:
+                break
+    line = " ".join(words)
+    best = 0
+    if found is not None:
+        name, argv, passthrough = found
+        best = max(best, ctx.bump(pol["checks"].get("C-agent-launch", 2), "C-agent-launch"))
+        hooks_off, perm_off = agent_scan(name, argv, passthrough)
+        if not (hooks_off or perm_off):
+            return best
+    elif cmd not in AGENT_TEXT_COMMANDS and any(w.lower().split("=", 1)[0] in AGENT_SIGNATURES for w in _norm_args(words[1:])):
+        hooks_off, perm_off = False, True
+    else:
+        return 0
+    if ctx.data_lines.get(line, 0) > 0:  # a line of a commit message or a document, not a command
+        ctx.data_lines[line] -= 1
+        return 0
+    if hooks_off:
+        best = max(best, ctx.bump(max(pol["checks"].get("C-agent-hooks-off", 3), 3), "C-agent-hooks-off"))
+    if perm_off:
+        best = max(best, ctx.bump(pol["checks"].get("C-agent-permissions-off", 3), "C-agent-permissions-off"))
+    return best
+
+
+def xargs_skip(args, st):
+    """Index of the first word of the command xargs runs: options and their values skipped, short bundles read letter by
+    letter (`-tI {}`, `-I{}`), long options that take a value (`--max-procs 4`) included. -e, -i and -l take their value
+    glued to the letter, so the rest of such a cluster is that value."""
+    value_short = {o[1] for o in st["xargs_value_opts"] if len(o) == 2}
+    j = 0
+    while j < len(args) and args[j].startswith("-") and args[j] != "-":
+        a = args[j]
+        j += 1
+        if a == "--":
+            break
+        if a.startswith("--"):
+            if a.lower() in XARGS_OPTS_FLOOR or a in st["xargs_value_opts"]:
+                j += 1
+            continue
+        for pos, ch in enumerate(a[1:], 1):
+            if ch in "eil":
+                break
+            if ch in value_short:
+                if pos == len(a) - 1:  # nothing glued after the letter: the value is the next word
+                    j += 1
+                break
+    return j
+
+
 # ---------------------------------------------------------------- classification
 
 ASSIGN = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\+?=(.*)$", re.S)  # NAME=value and NAME+=value
-PS_ENV_SET = re.compile(r"\$env:([A-Za-z_]\w*)\s*\+?=|\b(?:Set-Item|si|New-Item|ni|Set-Content|sc)\s+(?:-\w+\s+)*(?:-Path\s+)?env:([A-Za-z_]\w*)", re.I)
+PS_ENV_SET = re.compile(r"\$\{?env:([A-Za-z_]\w*)\}?\s*\+?=|\b(?:Set-Item|si|New-Item|ni|Set-Content|sc)\s+(?:-\w+\s+)*(?:-Path\s+)?env:([A-Za-z_]\w*)", re.I)
+PS_START = re.compile(r"\b(?:start-process|saps)\b([^\n;|&]*)", re.I)
+ENV_SETTER = re.compile(r"\[environment\]::setenvironmentvariable\(\s*['\"]([A-Za-z_]\w*)", re.I)
 VAR = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))")
 
 
 class Ctx:
     def __init__(self, pol, cwd=None):
         self.pol, self.hits = pol, []
+        self.data_lines = collections.Counter()  # here-document body lines that are text, not commands (agent checks only)
         self.cwd = cwd  # directory relative paths are resolved from: the session's, then each `cd`
 
     def bump(self, tier, rid):
@@ -979,10 +1359,12 @@ def env_assignment_tier(name, ctx):
     variables (LD_PRELOAD, BASH_ENV, NODE_OPTIONS ...) make an innocent command run attacker code, so they
     block; variables that redirect where tools look or which editor runs ask. Anything else is free
     (FOO=bar npm test is everyday work). The lists live in the policy (structure.env_assignments)."""
+    up = name.upper()
+    if up in ENV_BLOCK_FLOOR:  # `--bare` and `--safe-mode` as variables: a child that loads no hooks (also for an older policy)
+        return ctx.bump(max(ctx.pol["checks"].get("C-env-assignment", 3), 3), "C-env-assignment")
     spec = ctx.pol["structure"].get("env_assignments")
     if not spec:
         return 0
-    up = name.upper()
     if up in spec.get("block", ()) or up.startswith(tuple(spec.get("block_prefixes", ()))):
         return ctx.bump(ctx.pol["checks"].get("C-env-assignment", 3), "C-env-assignment")
     if up in spec.get("ask", ()) or up.startswith(tuple(spec.get("ask_prefixes", ()))):
@@ -1023,6 +1405,7 @@ def classify_words(words, env, ctx, depth, windows, redirects=()):
                 best = max(best, env_assignment_tier(m.group(1), ctx))
         if any(ASSIGN.match(w) for w in words[1:]) and all(ASSIGN.match(w) or w.startswith("-") for w in words[1:]):
             return best  # `export FOO=bar` only sets; `export -p` and `declare -x` list the environment and fall through
+    lookup = basename(words[0]) in ("command", "builtin") and len(words) > 1 and words[1] in ("-v", "-V")  # a lookup, not a launch
     # prefix commands (sudo, env, nohup, time, exec, ...): their options are skipped
     while words:
         while words and ASSIGN.match(words[0]):  # `sudo LD_PRELOAD=x ls`, `time VAR=x cmd`
@@ -1034,7 +1417,7 @@ def classify_words(words, env, ctx, depth, windows, redirects=()):
         if spec is None:
             break
         name = basename(words[0])
-        value_opts = spec.get("value_opts", [])
+        value_opts = list(spec.get("value_opts", [])) + list(PREFIX_OPTS_FLOOR.get(name, ()))
         j = 1
         while j < len(words):
             w = words[j]
@@ -1043,6 +1426,12 @@ def classify_words(words, env, ctx, depth, windows, redirects=()):
                 env[m.group(1)] = m.group(2)
                 best = max(best, env_assignment_tier(m.group(1), ctx))
                 j += 1
+            elif name == "env" and w in ("-S", "--split-string") and j + 1 < len(words):
+                try:  # env -S "claude -p hi" runs the words of the string
+                    words = [words[0]] + shlex.split(words[j + 1]) + words[j + 2:]
+                except ValueError:
+                    words = [words[0]] + words[j + 2:]
+                j = 1
             elif w in value_opts:
                 j += 2
             elif w.startswith("-") and w != "-":
@@ -1056,6 +1445,10 @@ def classify_words(words, env, ctx, depth, windows, redirects=()):
         return best
     cmd, args = basename(words[0]), words[1:]
     canon_words = [cmd] + args
+    best = max(best, agent_check(words, ctx, lookup))
+    if cmd in ("set", "setx") and args:  # cmd.exe `set NAME=value`, `setx NAME value` (a shell builtin `set` takes no names)
+        nm = next((a for a in args if not a.startswith(("/", "-"))), "")
+        best = max(best, env_assignment_tier(nm.split("=", 1)[0].strip("\"'"), ctx)) if nm else best
     if re.search(r"\$|^\{.*,.*\}$", words[0]):  # unknown variable, ANSI-C quote or brace expansion as a command name
         best = max(best, ctx.bump(pol["checks"].get("C-opaque-command-name", 2), "C-opaque-command-name"))
     shells = st["shells"]
@@ -1065,6 +1458,8 @@ def classify_words(words, env, ctx, depth, windows, redirects=()):
             for k, a in enumerate(args):
                 if re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", a) and k + 1 < len(args):
                     inner = args[k + 1]
+                    if inner == "--" and k + 2 < len(args):  # sh -c -- 'cmd'
+                        inner = args[k + 2]
                     break
         elif cmd in shells["powershell"]:
             kind, text = powershell_inner(args)
@@ -1088,9 +1483,7 @@ def classify_words(words, env, ctx, depth, windows, redirects=()):
         if action and action != "-":
             best = max(best, classify_text(action, ctx, depth - 1, windows, dict(env)))
     elif cmd == "xargs":
-        j = 0
-        while j < len(args) and args[j].startswith("-"):
-            j += 2 if args[j] in st["xargs_value_opts"] else 1
+        j = xargs_skip(args, st)
         if j < len(args):  # xargs itself is neutral: it is judged by the command it runs
             return max(best, classify_words(args[j:], dict(env), ctx, depth - 1, windows))
     elif cmd == "find":
@@ -1336,27 +1729,40 @@ def classify_text(command, ctx, depth, windows, env):
     command = str(command)
     best = 0
     if len(command) > MAX_COMMAND_CHARS:  # too long to judge in bounded time: a human reads it
-        return ctx.bump(max(pol["checks"].get("C-analysis-limit", 2), 3 if rule_hits_tier3(command, ctx) else 0),
+        return ctx.bump(max(pol["checks"].get("C-analysis-limit", 2), 3 if rule_hits_tier3(command, ctx) or _agent_text_block(command, ctx) else 0),
                         "C-analysis-limit")
     if depth <= 0:
-        return ctx.bump(max(pol["checks"]["C-depth-exceeded"], 3 if rule_hits_tier3(command, ctx) else 0), "C-depth-exceeded")
+        return ctx.bump(max(pol["checks"]["C-depth-exceeded"], 3 if rule_hits_tier3(command, ctx) or _agent_text_block(command, ctx) else 0), "C-depth-exceeded")
     for m in PS_ENV_SET.finditer(command):  # `$env:NODE_OPTIONS = "..."`, `Set-Item env:NAME`
         best = max(best, env_assignment_tier(m.group(1) or m.group(2), ctx))
+    for m in PS_START.finditer(command):  # Start-Process claude -ArgumentList @('--bare'): the parentheses split the segment
+        if agent_text_hit(m.group(1)):
+            best = max(best, ctx.bump(3, "C-agent-hooks-off"))
+    for m in ENV_SETTER.finditer(command):  # [Environment]::SetEnvironmentVariable('NAME', ...)
+        best = max(best, env_assignment_tier(m.group(1), ctx))
     if "$(" in command or "`" in command or "<(" in command or ">(" in command:
         best = ctx.bump(pol["checks"]["C-substitution"], "C-substitution")
-    for body in sub_bodies(command):
+    for body in sub_bodies(_literal_blanked(command)):
         best = max(best, classify_text(body, ctx, depth - 1, windows, dict(env)))
     if rule_hits_tier3(command, ctx):  # unanchored tier-3 rules also see the raw text
         best = 3
     try:
         segments = split_segments(lex(command, windows))
     except Unparseable:
-        return max(best, ctx.bump(pol["checks"]["C-unparseable"], "C-unparseable"))
+        return max(best, ctx.bump(pol["checks"]["C-unparseable"], "C-unparseable"), 3 if _agent_text_block(command, ctx) else 0)
     for seg in segments:
         words, redirects = _tokens_to_words(seg)
         if words or redirects:
             best = max(best, classify_words(words, env, ctx, depth, windows, redirects))
     return best
+
+
+def _agent_text_block(text, ctx):
+    """3 (and the audit id) when text the lexer could not read still names an agent with its hook or approvals off."""
+    if agent_text_hit(text):
+        ctx.bump(3, "C-agent-hooks-off")
+        return True
+    return False
 
 
 def rule_hits_tier3(text, ctx):
@@ -1663,6 +2069,7 @@ def classify_detail(command, pol, windows=False, cwd=None):
     """Return (tier, [(tier, rule_or_check_id), ...]) for a command line run in directory `cwd`
     (relative to the project root; None = the root)."""
     ctx = Ctx(pol, cwd)
+    ctx.data_lines = _heredoc_data_lines(str(command))
     tier = classify_text(command, ctx, MAX_DEPTH, windows, {})
     hits = []
     for t, rid in ctx.hits:
