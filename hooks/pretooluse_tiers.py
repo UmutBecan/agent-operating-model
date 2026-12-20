@@ -6,6 +6,9 @@
     tier 2  ask       -> ask the human (permissionDecision "ask")
     tier 3  blocked   -> deny with exit code 2 and a reason on stderr
 
+Observe mode (AOM_MODE=observe, and AUDIT_LOG set) changes nothing about what is allowed, asked or blocked. It records tier 0 too, so a log has
+a denominator, and AOM_SHADOW_POLICY=FILE also judges every call with a candidate policy and records where its tier differs. See docs/observe-mode.md.
+
 Fail closed: an unknown command is tier 2, and any error while reading the input or the
 policy is tier 3. A hook that crashes can let the action proceed, so everything below is
 wrapped and exits 2 on error.
@@ -2218,6 +2221,55 @@ def decide(payload, pol, judged=None):
     return 0, None, ""
 
 
+def observe_enabled(environ=None):
+    """True only for AOM_MODE=observe (any case, spaces ignored) together with a non-empty AUDIT_LOG. Observe mode only adds records: it never
+    changes the decision, so a wrong value or a missing log simply means nothing extra is recorded."""
+    env = os.environ if environ is None else environ
+    mode = env.get("AOM_MODE")
+    return isinstance(mode, str) and mode.strip().lower() == "observe" and bool(env.get("AUDIT_LOG"))
+
+
+SHADOW_BUDGET_S = 3.0
+
+
+def _shadow(payload, judged, log, code, out, err):
+    """Judge the call with the candidate policy in AOM_SHADOW_POLICY and record where its tier differs from the enforced one. It runs after the
+    real decision is final and written; nothing it does (a bad file, an error, a slow pattern) changes that decision. A timer ends the hook with
+    the real decision if this runs past SHADOW_BUDGET_S (one regex call cannot be interrupted, so lint a candidate before using it)."""
+    path = os.environ.get("AOM_SHADOW_POLICY")
+    if not path or judged is None:
+        return
+
+    def fire():
+        if out:
+            _emit(sys.stdout, out)
+        if err:
+            _emit(sys.stderr, err + "\n")
+        os._exit(code)
+
+    timer = threading.Timer(SHADOW_BUDGET_S, fire)
+    timer.daemon = True
+    timer.start()
+    action = None
+    try:
+        cand = load_policy(path)
+        other = judge(payload, cand)
+        ctier = other[0] if other else 0
+        if ctier != judged[0]:
+            action = f"shadow tier{judged[0]}->tier{ctier} (policy {cand['version']} sha256:{cand['sha256'][:12]}){_ids(other[3] if other else [])}"
+    except Exception as exc:  # a broken candidate must never touch the enforced decision
+        action = f"shadow error ({type(exc).__name__})"
+    finally:
+        timer.cancel()
+    if action:
+        try:
+            sys.path.insert(0, os.path.join(HERE, "..", "scripts"))
+            import audit_chain
+            audit_chain.append(log, "agent", action, redact(judged[1])[:200])
+        except Exception:  # the record is lost, the call is not affected
+            pass
+
+
 def _budget_seconds(raw):
     """The hook's own time budget: default 10 s, clamped to 1-25 s (the host stops a hook at 30 s and then lets the
     call through); 0 or less turns the in-process watchdog off; anything unreadable, inf or nan means the default."""
@@ -2282,21 +2334,25 @@ def main():
         pol = load_policy()
         judged = judge(payload, pol)
         code, out, err = decide(payload, pol, judged)
+        observe = observe_enabled()
         if watchdog:  # the analysis is done: the audit write has its own lock timeout and must not be cut in half
             _stop_watchdog(watchdog, budget)
         log = os.environ.get("AUDIT_LOG")
-        if log and judged is not None and judged[0] >= 1:  # tier 1 allowed, 2 asked, 3 blocked: all recorded
+        if log and judged is not None and (judged[0] >= 1 or observe):  # tier 1 allowed, 2 asked, 3 blocked: all recorded; observe mode also records tier 0
             tier, subject, _, rule_ids = judged
             sys.path.insert(0, os.path.join(HERE, "..", "scripts"))
             import audit_chain
-            action = f"tier{tier} decision (policy {pol['version']} sha256:{pol['sha256'][:12]}){_ids(rule_ids)}"
+            verb = "observed" if tier == 0 else "decision"
+            action = f"tier{tier} {verb} (policy {pol['version']} sha256:{pol['sha256'][:12]}){_ids(rule_ids)}"
             subject = redact(subject)[:200]  # redact first, then cut, so a secret cannot straddle the cut
             try:
                 audit_chain.append(log, "agent", action, subject)
             except OSError:  # lock timeout or I/O error; a damaged chain (ValueError) still fails closed
-                if tier != 1:  # tier 2 and 3 stay fail-closed
+                if tier not in (0, 1):  # tier 2 and 3 stay fail-closed
                     raise
                 audit_chain.buffer_pending(log, "agent", action, subject)
+        if observe:
+            _shadow(payload, judged, log, code, out, err)
     except Exception as exc:  # fail closed
         if isinstance(exc, PolicyError):
             where = os.path.basename(exc.file or "")
