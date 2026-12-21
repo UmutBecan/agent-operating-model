@@ -1,6 +1,6 @@
 {
   "schema": "command-tiers/1",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "description": "Command tiers for the PreToolUse hook. Review changes like code: every rule has an id and a rationale, and every rule needs a test or a corpus case. Defense in depth, not a security boundary. See policy/README.md.",
   "default_tier": 2,
   "rules": [
@@ -319,8 +319,8 @@
     {
       "id": "T3-secret-file-any-argument",
       "tier": 3,
-      "pattern": "(^|[\\s/\\\\\\\"'=<>:~])(\\.env(?!\\.(example|sample|template)(\\s|$))(\\.\\w+)?(?!\\w)|id_(rsa|ed25519|ecdsa|dsa)|[^\\s/\\\\\\\"'=<>:~]*\\.pem(?!\\w)|\\.aws/credentials|\\.netrc|\\.pgpass|\\.git-credentials|etc/shadow)",
-      "rationale": "Any command that names a credential file (.env, SSH keys, .pem, cloud and netrc credentials, /etc/shadow) as an argument or redirect target, not only cat. Template files such as .env.example are allowed. 1.4.0: also `REV:path` (git show HEAD:.env) and a leading `~`; id_ecdsa and id_dsa join the keys."
+      "pattern": "(^|[\\s/\\\\\\\"'=<>:~])(\\.env(?!(?:\\.[\\w-]+)*\\.(?:example|sample|template|dist)(?![\\w.-]))(\\.\\w+)?(?!\\w)|id_(rsa|ed25519|ecdsa|dsa)(?!\\.pub(?!\\w))|[^\\s/\\\\\\\"'=<>:~]*\\.pem(?!\\w)|\\.aws/credentials|\\.netrc|\\.pgpass|\\.git-credentials|etc/shadow)",
+      "rationale": "Any command that names a credential file (.env, SSH keys, .pem, cloud and netrc credentials, /etc/shadow) as an argument or redirect target, not only cat. Template files (.env.example, .env.staging.example, .sample, .template, .dist) and public keys (id_*.pub) are allowed. 1.4.0: also `REV:path` (git show HEAD:.env) and a leading `~`; id_ecdsa and id_dsa join the keys."
     },
     {
       "id": "T2-persistence-commands",
@@ -387,15 +387,15 @@
     {
       "id": "B-dotenv",
       "kind": "blocked",
-      "pattern": "(^|/)\\.env($|\\.)",
-      "rationale": "Secrets.",
+      "pattern": "(^|/)\\.env($|\\.(?!(?:[\\w-]+\\.)*(?:example|sample|template|dist)(?:$|/)))",
+      "rationale": "Secrets. Template names (.env.example, .env.staging.example, .sample, .template, .dist) are not secrets.",
       "read": true
     },
     {
       "id": "B-ssh-keys",
       "kind": "blocked",
-      "pattern": "(^|/)id_(rsa|ed25519|ecdsa|dsa)|(^|/)id_[*?\\[][^/]*(?<!\\.pub)$",
-      "rationale": "Private keys.",
+      "pattern": "(^|/)id_(rsa|ed25519|ecdsa|dsa)(?!\\.pub$)|(^|/)id_[*?\\[][^/]*(?<!\\.pub)$",
+      "rationale": "Private keys (a public key, id_*.pub, is not one).",
       "read": true
     },
     {
@@ -532,6 +532,12 @@
       "kind": "blocked",
       "pattern": "(?:^|/)[^/]+\\.git/(?:hooks|config|info/attributes)(?:/|$)",
       "rationale": "A bare repository (srv/repo.git) keeps hooks, config and info/attributes directly under the .git-suffixed directory; B-dot-git only matches a directory literally named .git. A hook written there runs on the next push or receive."
+    },
+    {
+      "id": "P-env-templates",
+      "kind": "protected",
+      "pattern": "(^|/)\\.env(\\.[\\w-]+)*\\.(example|sample|template|dist)$",
+      "rationale": "Template env files are not secrets and may be read, but they are committed and copied to real .env files: a line added here (a real key pasted into .env.example) travels with the repository. Writing asks."
     },
     {
       "id": "P-system-dirs",

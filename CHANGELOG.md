@@ -4,6 +4,17 @@ Format follows Keep a Changelog; versions follow Semantic Versioning. Dates are 
 
 ## [Unreleased]
 
+### Changed (policy 1.10.0, loosening: read before upgrading)
+- Found with 180 new, blind-written everyday commands (176 agreed free by two model labellers): policy 1.9.0 blocked 34 of them. This releases the three groups that carry no secret, nothing else:
+  - **Public keys**: `id_rsa.pub`, `id_ed25519.pub` (and ecdsa, dsa) can be read, listed and fingerprinted (`T3-secret-file-any-argument`, `B-ssh-keys`). The private key stays blocked, also next to a public key (`cat id_rsa.pub id_rsa`), also for look-alike names (`id_rsa.pubx`, `id_ed25519_backup`).
+  - **Template env files**: a name that ends in `.example`, `.sample`, `.template` or `.dist` (`.env.example`, `.env.staging.example`) is no longer a secret (`T3-secret-file-any-argument`, `B-dotenv`). `.env`, `.env.local`, `.env.production` and `.env.example.local` stay blocked.
+  - **Ignore-file lines**: one plain `echo` or `printf` that appends to, or one plain `grep`/`rg` that searches, `.gitignore`, `.dockerignore`, `.npmignore`, `.eslintignore` or `.prettierignore` may contain a secret file name (`echo ".env.local" >> .gitignore`). Any expansion, pipe, list, second file, `-e`, `-f` or `-r` keeps the block. Hook change: a per-command skip of that one text rule.
+  - New protected rule `P-env-templates` (ask): writing to a template env file (`.env.example`, `.env.staging.example`, ...) asks, because the loosening above would otherwise make such a write free and a pasted real key would travel with the repository. Found by the held-out exam (burned case ho-021).
+- `tools/policy_diff.py`: a deliberate loosening passes only when `policy/accepted-loosening.json` lists the exact corpus cases (id, tier before, tier after) under the head policy's version, with a reason. The file is part of the change, so the reviewer sees what was loosened.
+- `tools/heldout.py reveal --false-allows` shows only the cases that would run unasked. `reveal --misses` also burns every under-block, so it is now refused above 10 cases without `--all`. (The first 1.10.0 look used `--misses` and burned 57 cases, 56 of them under-blocks the author did not need; the ledger shows it, see docs/heldout.md.)
+- Not changed: existence and metadata checks (`test -f .env`, `ls .env*`, `git check-ignore -v .env`, `Test-Path .env`; 11 of the 34) and quoted dangerous words (`echo "never run rm -rf /"`, `git log --grep="rm -rf"`; 9 of the 34) stay blocked. They need a design decision (docs/overblock-study.md).
+- Corpus: 31 new cases (`secret-names`, `secret-names-benign`, `heldout-burned`).
+
 ## [0.14.0] - 2026-12-21
 
 ### Added

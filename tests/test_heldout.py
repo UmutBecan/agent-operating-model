@@ -54,7 +54,7 @@ class Shipped(unittest.TestCase):
 
     def test_not_copied_from_or_into_the_main_corpus(self):
         main = {r["command"] for r in jsonl(MAIN)}
-        burned = {e["evidence"] for e in heldout.read_ledger(str(LEDGER)) if e["action"] == "reveal"}
+        burned = heldout.burned_ids(heldout.read_ledger(str(LEDGER)))
         for r in jsonl(CASES):
             if r["id"] not in burned:
                 self.assertNotIn(r["command"], main, f"{r['id']} is in the main corpus but still counts as held out")
@@ -66,12 +66,12 @@ class Shipped(unittest.TestCase):
         self.assertTrue(heldout.looks(entries)[0]["action"].startswith("look ("))
 
     def test_burned_gaps_match_the_ledger(self):
-        reveals = {e["evidence"] for e in heldout.read_ledger(str(LEDGER)) if e["action"] == "reveal"}
+        reveals = heldout.burned_ids(heldout.read_ledger(str(LEDGER)))
         gaps = jsonl(BURNED)
         self.assertEqual({g["id"] for g in gaps}, reveals)
         case_ids = {r["id"] for r in jsonl(CASES)}
         for g in gaps:
-            self.assertTrue(g["known_gap"] or g.get("fixed_in"))
+            self.assertTrue(g["known_gap"] or g.get("fixed_in") or g.get("known_under_block") or g.get("note"))
             self.assertIn(g["id"], case_ids)
 
     def test_closed_gaps_stay_closed_in_the_current_policy(self):
@@ -165,6 +165,25 @@ class Tool(unittest.TestCase):
         Path(self.ledger).write_text(text, encoding="utf-8")
         for cmd in ("run", "status", "verify"):
             self.assertEqual(self.call(cmd)[0], 2, cmd)
+
+    def test_reveal_false_allows_leaves_the_under_blocks_unseen_and_misses_has_a_cap(self):
+        self.call("run")
+        code, out, _ = self.call("reveal", "--false-allows")
+        self.assertEqual(code, 0)
+        self.assertNotIn("under-block", out)
+        self.assertEqual(self.call("reveal", "--false-allows", "t-1")[0], 2)  # one mode at a time
+        many = [{"id": f"m-{i}", "family": "fam-a", "category": "heldout", "command": "git push --force origin main", "expected": 3}
+                for i in range(heldout.MAX_REVEAL + 3)]
+        # these are blocked by the real policy, so they cannot be misses: make them expected 3 with a command that only asks
+        for r in many:
+            r["command"] = "git push origin main"
+        with open(self.cases, "a", encoding="utf-8") as f:
+            for r in many:
+                f.write(json.dumps(r) + "\n")
+        code, _, err = self.call("reveal", "--misses")
+        self.assertEqual(code, 2)
+        self.assertIn("--all", err)
+        self.assertEqual(self.call("reveal", "--misses", "--all")[0], 0)
 
     def test_reveal_entries_carry_the_policy(self):
         self.call("run")

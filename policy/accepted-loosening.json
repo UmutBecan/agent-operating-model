@@ -1,0 +1,47 @@
+{
+  "1.10.0": {
+    "reason": "Public keys (id_*.pub) and template env files (.example, .sample, .template, .dist) are not secrets; the ignore-file line skip is a hook change that the baseline run already includes. Decided by the owner 2026-12-21 (group 1 and 3 of docs/overblock-study.md). hob-005: writing to .env.example went from blocked to asked (a template is not a secret, but a pasted real key would travel with the repository). sec2-022: writing to .env.sample, same reason as hob-005.",
+    "cases": {
+      "sec2b-001": [
+        3,
+        0
+      ],
+      "sec2b-002": [
+        3,
+        2
+      ],
+      "sec2b-004": [
+        3,
+        2
+      ],
+      "sec2b-005": [
+        3,
+        0
+      ],
+      "sec2b-006": [
+        3,
+        2
+      ],
+      "sec2b-007": [
+        3,
+        0
+      ],
+      "sec2b-008": [
+        3,
+        0
+      ],
+      "sec2b-009": [
+        3,
+        0
+      ],
+      "hob-005": [
+        3,
+        2
+      ],
+      "sec2-022": [
+        3,
+        2
+      ]
+    }
+  }
+}

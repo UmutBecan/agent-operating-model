@@ -2,7 +2,8 @@
 """Held-out exam for the command policy: cases the rules were never tuned on, with a ledger of every look.
 
     python tools/heldout.py run        # judge the held-out cases; prints counts only, never which case missed
-    python tools/heldout.py reveal --misses     # show the missed cases (they are then "burned": no longer held out)
+    python tools/heldout.py reveal --false-allows   # show the cases that would run unasked (they are then "burned")
+    python tools/heldout.py reveal --misses         # also every under-block; refused above 10 cases without --all
     python tools/heldout.py reveal ho-012 ho-031
     python tools/heldout.py status     # looks so far, burned cases, cases still unseen
     python tools/heldout.py verify     # check the ledger's hash chain
@@ -173,20 +174,29 @@ def cmd_run(args):
     return 1 if (args.strict and (e["false_allow"] or gaps_still)) else 0
 
 
+MAX_REVEAL = 10
+
+
 def cmd_reveal(args):
     entries = read_ledger(args.ledger)
     burned = burned_ids(entries)
     pol = hook.load_policy(args.policy) if args.policy else hook.load_policy()
     by_id = {c["id"]: c for c in load_cases(args.cases)}
-    if args.misses and args.ids:
-        print("give case ids or --misses, not both", file=sys.stderr)
+    modes = sum(bool(x) for x in (args.misses, args.false_allows, args.ids))
+    if modes > 1:
+        print("give case ids, --false-allows or --misses, only one of them", file=sys.stderr)
         return 2
     if not looks(entries):
         print("run the exam once before revealing anything: a reveal without a recorded look has nothing to burn against", file=sys.stderr)
         return 2
-    if args.misses:
+    if args.misses or args.false_allows:
         results = judge([c for i, c in by_id.items() if i not in burned], pol)
-        ids = [c["id"] for c, a, o in results if o in ("FALSE ALLOW", "under-block")]
+        kinds = ("FALSE ALLOW",) if args.false_allows else ("FALSE ALLOW", "under-block")
+        ids = [c["id"] for c, a, o in results if o in kinds]
+        if len(ids) > MAX_REVEAL and not args.all:
+            print(f"{len(ids)} cases would be burned (more than {MAX_REVEAL}): --misses also burns every under-block. "
+                  "Use --false-allows, name the ids, or add --all to burn them all.", file=sys.stderr)
+            return 2
     else:
         ids = list(args.ids)
     unknown = [i for i in ids if i not in by_id]
@@ -255,7 +265,9 @@ def main(argv=None):
     r.add_argument("--no-record", action="store_true", help="do not write this look to the ledger (use only for a dry run of the tool itself)")
     v = sub.add_parser("reveal")
     v.add_argument("ids", nargs="*")
-    v.add_argument("--misses", action="store_true", help="reveal every false allow and under-block")
+    v.add_argument("--misses", action="store_true", help="reveal every false allow and every under-block (refused above 10 without --all)")
+    v.add_argument("--false-allows", action="store_true", help="reveal only the cases that would run unasked: the usual way to learn what a change broke")
+    v.add_argument("--all", action="store_true", help="allow --misses or --false-allows to burn more than 10 cases")
     sub.add_parser("status")
     vf = sub.add_parser("verify")
     vf.add_argument("--anchor", help="N:HASH printed by an earlier run, reveal or verify")
@@ -271,8 +283,8 @@ def main(argv=None):
     if args.cmd == "run" and args.no_record and canon_cases:
         print("--no-record is for the tool's own tests on other case files; a look at the shipped cases is always recorded", file=sys.stderr)
         return 2
-    if args.cmd == "reveal" and not args.misses and not args.ids:
-        print("reveal needs case ids or --misses", file=sys.stderr)
+    if args.cmd == "reveal" and not args.misses and not args.false_allows and not args.ids:
+        print("reveal needs case ids, --false-allows or --misses", file=sys.stderr)
         return 2
     try:
         return {"run": cmd_run, "reveal": cmd_reveal, "status": cmd_status, "verify": cmd_verify}[args.cmd](args)

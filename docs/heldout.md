@@ -58,6 +58,12 @@ After the fix the same exam reports 0 false allows in 166 cases (0.0-2.3%, upper
 change: the fix closed gaps and loosened nothing. The ledger holds three looks: policy 1.8.0, then two at 1.9.0 (before and after a
 two-lens review added the `id_*` glob rule and the `-t` forms); the last one is the figure above.
 
+## Third look (2026-12-21, policy 1.10.0) and a slip
+
+The 1.10.0 change loosened three rules. The exam's first look at it found 1 false allow in 166 (`ho-021`, a write to `.env.example` that the loosening had made free); a new protected rule closed it, and the final look reports 0 of 109. Do not read 0 of 109 as better than 0 of 166: the sample got smaller.
+
+**The slip.** To learn which case failed I ran `reveal --misses`. That burns every under-block as well, 57 cases in all; I read 10 of them (the output was cut) and the rest are burned in the ledger because they were revealed, whether read or not. Truncating the ledger would have hidden that, so it stays. Consequences: the exam is now 215 cases, not 272; the 56 burned under-blocks are listed in `tests/heldout/burned.jsonl` (`known_under_block`), and `under-blocks 0 of 58` in the current output only means that no *unburned* case is one. `reveal --misses` is now refused above 10 cases without `--all`, and `reveal --false-allows` exists for the normal use. Before the exam is used for a release claim, write new blind cases (the method is in this file).
+
 ## What this does not show
 
 - **Anyone can read the answer key.** The cases and their expected tiers are in the repository, so the counts-only output

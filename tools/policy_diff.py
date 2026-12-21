@@ -13,6 +13,11 @@ Two checks:
             code; any command whose tier went DOWN is a violation. This is a sample, not a proof: a command that is
             not in the corpus can still change tier.
 
+A deliberate loosening is accepted only when `policy/accepted-loosening.json` lists it under the head policy's version:
+{"1.10.0": {"reason": "...", "cases": {"corpus-id": [tier before, tier after]}}}. Each case must match exactly; a case
+that is listed but did not change is reported as stale; any other lower tier still fails. The file is part of the
+change, so the reviewer sees what was loosened and why.
+
 Exit 1 on a violation, 2 when the base cannot be read or loaded (a shallow clone, for example): the check fails
 closed. Python standard library only; git is run with an argument list, never through a shell.
 """
@@ -69,6 +74,22 @@ def dynamic_diff(cases, base_tiers, head_tiers):
     return [(c["id"], b, h) for c, b, h in zip(cases, base_tiers, head_tiers) if h < b]
 
 
+def accepted_loosening(path, version):
+    """{case id: (before, after)} accepted for this policy version, and the reason text. Missing file or version: none."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            entry = json.load(f).get(str(version))
+    except (OSError, ValueError):
+        return {}, ""
+    if not isinstance(entry, dict) or not isinstance(entry.get("cases"), dict):
+        return {}, ""
+    out = {}
+    for cid, pair in entry["cases"].items():
+        if isinstance(pair, list) and len(pair) == 2 and all(isinstance(x, int) for x in pair):
+            out[cid] = (pair[0], pair[1])
+    return out, str(entry.get("reason", ""))
+
+
 def tiers_under(policy_text, cases, strict=True):
     """Classify every case under a policy given as text (written to a temp file, since the hook loads files).
     The baseline is read with strict=False: it was valid under the loader of its own time, and a loader that got stricter
@@ -117,14 +138,25 @@ def main(argv=None):
         return 2
     bad, notes = static_diff(base, head)
     down = dynamic_diff(cases, base_tiers, head_tiers)
+    accepted, reason = accepted_loosening(os.path.join(os.path.dirname(os.path.abspath(args.head_policy)), "accepted-loosening.json"),
+                                          head.get("version"))
+    allowed = [(cid, b, h) for cid, b, h in down if accepted.get(cid) == (b, h)]
+    down = [d for d in down if d not in allowed]
+    stale = sorted(set(accepted) - {cid for cid, _, _ in allowed})
     print(f"policy {base.get('version')} -> {head.get('version')}: {len(bad)} static violations, "
-          f"{len(down)} of {len(cases)} corpus commands got a lower tier")
+          f"{len(down) + len(allowed)} of {len(cases)} corpus commands got a lower tier ({len(allowed)} accepted)")
     for rid, kind, detail in bad:
         print(f"  [{rid}] {kind}: {detail}")
     for rid, kind, detail in notes:
         print(f"  note [{rid}] {kind}: {detail}")
     for cid, b, h in down:
         print(f"  [{cid}] tier {b} -> {h}")
+    if allowed:
+        print(f"  accepted loosening ({len(allowed)}): {reason or 'no reason given'}")
+        for cid, b, h in allowed:
+            print(f"    [{cid}] tier {b} -> {h}")
+    for cid in stale:
+        print(f"  note [{cid}] listed as accepted loosening but its tier did not go down")
     print("The dynamic check is a sample of the corpus, not a proof for every command.")
     failed = bool(bad or down)
     print("RESULT: " + ("FAIL" if failed else "PASS"))
