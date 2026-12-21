@@ -41,15 +41,22 @@ python tools/heldout.py status | verify
 | Under-blocks (should block, policy asks) | 56 of 116 |
 | Benign cases held back (asked or blocked) | 73 of 106 |
 
-- **The 4 false allows are real gaps**, now burned and listed in `tests/heldout/burned.jsonl` as `known_gap`: a brace
-  trick that reads SSH keys (`cat ~/.s{s,}h/id_*`), `cp` and `mv` over files in `/etc`, and an append to `~/.inputrc`.
-  They are not in the main corpus because that corpus must stay green; they go in with the policy change that closes them.
+- **The 4 false allows were real gaps**, burned and listed in `tests/heldout/burned.jsonl`: a brace trick that reads SSH
+  keys (`cat ~/.s{s,}h/id_*`), `cp` and `mv` over files in `/etc`, and an append to `~/.inputrc`. Policy 1.9.0 closed
+  them and they now sit in the main corpus (category `heldout-burned`); see the second look below.
 - **The under-block and held-back counts are a mix of design choice and real over-blocking.** The policy asks a human
   about routine-but-risky work (a `git push`, a package install, a recursive delete in a project) where the reviewers
   expected "free" or "block"; that part is a design difference. But 21 of the 73 held-back benign cases are blocked
   outright, among them reading a public key, `git check-ignore -v .env`, and an `echo` or commit message that only
   mentions `rm -rf`. Those are over-blocks, and a follow-up should examine them case by case. "Benign" here means the
   106 cases with a ceiling; ask-tier cases that get blocked are not in that count.
+
+## Second look (2026-12-20, policy 1.9.0)
+
+After the fix the same exam reports 0 false allows in 166 cases (0.0-2.3%, upper bound 1.79%); the rate excludes the
+4 burned cases, which the main corpus now checks. Under-blocks (56 of 114) and held-back benign cases (73 of 106) did not
+change: the fix closed gaps and loosened nothing. The ledger holds three looks: policy 1.8.0, then two at 1.9.0 (before and after a
+two-lens review added the `id_*` glob rule and the `-t` forms); the last one is the figure above.
 
 ## What this does not show
 

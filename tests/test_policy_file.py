@@ -90,7 +90,7 @@ class SameDecisionsAsLegacy(unittest.TestCase):
             "(^|/)\\.github/workflows/": "(^|/)\\.github/workflows(/|$)",
             "(^|/)migrations?/": "(^|/)migrations?(/|$)",
             "(^|/)\\.git/": "(^|/)\\.git(/|$)",
-            "(^|/)id_(rsa|ed25519)": "(^|/)id_(rsa|ed25519|ecdsa|dsa)",  # 1.4.0 adds ecdsa and dsa keys
+            "(^|/)id_(rsa|ed25519)": "(^|/)id_(rsa|ed25519|ecdsa|dsa)|(^|/)id_[*?\\[][^/]*(?<!\\.pub)$",  # 1.4.0 adds ecdsa and dsa keys; 1.9.0 adds the glob form
         }
         for pattern in legacy["protected_paths"] + legacy["blocked_paths"]:
             self.assertIn(widened.get(pattern, pattern), new_paths)

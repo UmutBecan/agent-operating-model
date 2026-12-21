@@ -15,6 +15,9 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import audit_chain  # noqa: E402
 import heldout  # noqa: E402
 
+sys.path.insert(0, str(ROOT / "hooks"))
+import pretooluse_tiers as hook  # noqa: E402
+
 CASES = ROOT / "tests" / "heldout" / "cases.jsonl"
 LEDGER = ROOT / "tests" / "heldout" / "ledger.log"
 BURNED = ROOT / "tests" / "heldout" / "burned.jsonl"
@@ -68,8 +71,14 @@ class Shipped(unittest.TestCase):
         self.assertEqual({g["id"] for g in gaps}, reveals)
         case_ids = {r["id"] for r in jsonl(CASES)}
         for g in gaps:
-            self.assertTrue(g["known_gap"])
+            self.assertTrue(g["known_gap"] or g.get("fixed_in"))
             self.assertIn(g["id"], case_ids)
+
+    def test_closed_gaps_stay_closed_in_the_current_policy(self):
+        pol = hook.load_policy()
+        for g in jsonl(BURNED):
+            if g.get("fixed_in"):
+                self.assertGreaterEqual(hook.classify(g["command"], pol, windows=g.get("tool") == "PowerShell"), g["expected"], g["id"])
 
     def test_shipped_run_counts_only(self):
         import argparse
@@ -82,8 +91,8 @@ class Shipped(unittest.TestCase):
             code = heldout.cmd_run(argparse.Namespace(cases=str(CASES), ledger=copy, policy=None, strict=False, no_record=True))
         out = out.getvalue()
         self.assertEqual(code, 0)
-        self.assertIn("open known gaps", out)
-        self.assertIn("would be look #2", out)
+        self.assertNotIn("open known gaps", out)  # every burned case is closed in the shipped policy
+        self.assertIn(f"would be look #{len(heldout.looks(heldout.read_ledger(copy))) + 1}", out)
         for r in jsonl(CASES)[:60]:
             if len(r["command"]) > 12:
                 self.assertNotIn(r["command"], out)

@@ -70,7 +70,7 @@ class LoneRedirect(unittest.TestCase):
 
 class SelfProtection(unittest.TestCase):
     def test_policy_version_and_rules(self):
-        self.assertIn(POL["version"], ("1.1.0", "1.2.0", "1.3.0", "1.4.0", "1.5.0", "1.6.0", "1.7.0", "1.8.0"))  # 1.1.0 added these rules; later versions keep them
+        self.assertIn(POL["version"], ("1.1.0", "1.2.0", "1.3.0", "1.4.0", "1.5.0", "1.6.0", "1.7.0", "1.8.0", "1.9.0"))  # 1.1.0 added these rules; later versions keep them
         ids = {rid for rid, _ in POL["protected_paths"]}
         self.assertTrue({"P-claude-settings", "P-hook-files", "P-mcp-config"} <= ids)
 

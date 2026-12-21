@@ -29,7 +29,7 @@ class Policy(unittest.TestCase):
         for rid, t in NEW_PATH_RULES.items():
             with self.subTest(rid=rid):
                 self.assertEqual(kinds[rid], "blocked" if t == 3 else "protected")
-        self.assertIn(raw["version"], ("1.6.0", "1.7.0", "1.8.0"))
+        self.assertIn(raw["version"], ("1.6.0", "1.7.0", "1.8.0", "1.9.0"))
         self.assertIn("T2-persistence-commands", [r["id"] for r in raw["rules"]])
 
     def test_the_policy_still_passes_the_strict_loader(self):
@@ -179,6 +179,8 @@ ALTERNATIVES = [
     ("P-system-autorun", "echo x > /usr/local/lib/systemd/system/a.service", False), ("P-system-autorun", "echo x > /run/systemd/system/a.service", False),
     ("P-system-autorun", "echo x > /private/etc/crontab", False),
     ("P-system-autorun", "echo x > /etc/polkit-1/rules.d/a.rules", False), ("P-system-autorun", "echo x > C:/ProgramData/ssh/sshd_config", False), ("P-system-autorun", "echo x > /etc/apt/apt.conf.d/a", False),
+    ("P-shell-startup", "echo x > ~/.vim/vimrc", False), ("P-shell-startup", "echo x > ~/.config/nvim/init.vim", False),
+    ("P-shell-startup", "echo x > ~/.emacs.d/init.el", False), ("P-shell-startup", "echo x > ~/_vimrc", False),
     ("P-ssh-config", "echo x >> ~/.ssh/config", False), ("P-ssh-config", "echo x >> /etc/ssh/ssh_config", False), ("P-ssh-config", "cp -r skel ~/.ssh", False),
     ("P-devtool-autorun", "echo x > .vscode/tasks.json", False), ("P-devtool-autorun", "echo x > .devcontainer/a/devcontainer.json", False),
     ("P-devtool-autorun", "echo x > .devcontainer.json", False), ("P-devtool-autorun", "echo x > .envrc", False), ("P-devtool-autorun", "echo x > .direnvrc", False),
