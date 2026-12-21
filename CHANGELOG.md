@@ -4,6 +4,8 @@ Format follows Keep a Changelog; versions follow Semantic Versioning. Dates are 
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-21
+
 ### Added
 - **Held-out exam** (tool and data): `tools/heldout.py` judges 276 commands written blind by eight model authors (no sight of the policy or the corpus) and kept only where two other reviewers agreed on the tier. `run` prints counts per family, never case names; every look is one entry in a hash-chained ledger (`tests/heldout/ledger.log`); `reveal` burns the cases it shows. First look at policy 1.8.0: 4 false allows in 170 must-ask/block cases (upper bound 5.3%), now listed as known gaps in `tests/heldout/burned.jsonl` for a later policy change. `docs/heldout.md` has the method and its limits.
 - **Policy 1.9.0** closes the four false allows the held-out exam found (second look: 0 of 166). New path rules: `B-account-databases` (blocked: writing or replacing `/etc/passwd`, `shadow`, `group`, `gshadow`), `P-system-dirs` (asked: writing, moving or deleting under `/etc`, `/boot`, `/bin`, `/sbin`, `/lib*`, `/usr/bin`, `/usr/sbin`, `/usr/lib*`, `/usr/local/bin`, `/usr/local/sbin`, `/usr/local/lib`; reading and copying out of them stays free). `P-shell-startup` also covers `.inputrc`, `.vimrc`, `.gvimrc`, `.exrc`, `.tmux.conf`, `.screenrc`, `.emacs`, `.vim/vimrc`, `.config/nvim/init.vim`, `.config/tmux/tmux.conf`, `.emacs.d/init.el` and `_vimrc`. `B-ssh-keys` also blocks a glob that would match private keys (`id_*`, `id_?sa`, not `id_*.pub`).
