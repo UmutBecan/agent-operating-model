@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "hooks": {
+    "preToolUse": [
+      { "type": "command", "bash": "sh /ABSOLUTE/PATH/TO/agent-operating-model/hooks/run_hook.sh --shell copilot", "timeoutSec": 30 }
+    ]
+  }
+}

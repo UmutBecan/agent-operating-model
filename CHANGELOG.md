@@ -4,6 +4,12 @@ Format follows Keep a Changelog; versions follow Semantic Versioning. Dates are 
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-20
+
+### Added
+- **Adapters for other agent shells** (hook change, no policy change). `hooks/run_hook.sh --shell <codex|gemini|cursor|copilot|windsurf|opencode>` judges that shell's tool calls with the same policy and audit log and answers in its format (`hooks/adapters.py`). A shell that cannot ask a human gets a block where the policy says ask; Cursor and Copilot ask. Codex `apply_patch` is judged per file. Unknown shell, event, option or payload fails closed. Config templates in `adapters/` (an OpenCode plugin included), `docs/adapters.md` with the limits (field names read from public docs, not from a run of each shell; Windsurf experimental), 30 tests.
+- The launcher passes its arguments to the hook; an unknown option now blocks instead of running as Claude Code.
+
 ## [0.12.0] - 2026-12-20
 
 ### Added
