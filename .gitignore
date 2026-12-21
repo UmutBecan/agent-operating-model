@@ -12,3 +12,4 @@ private/
 
 # Audit log sidecar locks (created by scripts/audit_chain.py)
 *.jsonl.lock
+tests/heldout/*.lock

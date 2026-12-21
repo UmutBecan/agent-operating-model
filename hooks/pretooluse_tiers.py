@@ -773,6 +773,18 @@ CD_COMMANDS = {"cd", "chdir", "pushd", "set-location", "sl", "push-location"}
 SED_WRITE = re.compile(r"(?:^|[;{}\n])\s*[wW]\s+(\S+)|/[gpIiMme0-9]*w\s+(\S+)")
 
 
+def _long_target(low):
+    """GNU getopt takes any unique prefix of --target-directory (at least --t)."""
+    name = low.split("=", 1)[0]
+    return name.startswith("--t") and "--target-directory".startswith(name)
+
+
+def _target_dir_option(a):
+    low = a.lower()
+    return bool(_long_target(low) or (re.fullmatch(r"-[a-zA-Z]*t.*", a) and not a.startswith("--") and a != "-T")
+                or (low.startswith("-dest") and "-destination".startswith(low.split(":", 1)[0])))
+
+
 class Unparseable(ValueError):
     pass
 
@@ -1539,9 +1551,10 @@ def classify_words(words, env, ctx, depth, windows, redirects=()):
             if t:
                 best = max(best, ctx.bump(t, rid))
             elif re.search(r"[*?\[{]", a):  # a glob that may match a credential file: judged by its directory
-                head = re.split(r"[*?\[{]", a.replace("\\", "/"), 1)[0]
-                if any(d in head for d in dirs):
-                    best = max(best, ctx.bump(2, "C-credential-glob"))
+                for alt in _brace_expand(a):  # each brace alternative on its own: .s{s,}h/id_* names .ssh/id_*
+                    head = re.split(r"[*?\[{]", alt.replace("\\", "/"), 1)[0]
+                    if any(d in head for d in dirs):
+                        best = max(best, ctx.bump(2, "C-credential-glob"))
     in_place = any(re.fullmatch(r"-[a-zA-Z]*i\S*", a) or a.startswith("--in-place") for a in args)
     if cmd == "sed":
         for a in args:
@@ -1560,6 +1573,13 @@ def classify_words(words, env, ctx, depth, windows, redirects=()):
                 elif len(opt) == 2 and a.startswith(opt) and len(a) > 2:  # curl -ofile
                     best = max(best, check_path(a[2:]))
     if cmd in PATH_WRITERS and not (cmd in ("sed", "perl") and not in_place):
+        positional = [a for a in args if not a.startswith("-")]
+        copy_sources = set()  # operands that are read, not written
+        if cmd in ("cp", "rsync", "install", "ln", "mv"):
+            if any(_target_dir_option(a) for a in args):  # the directory is named by an option: every operand is a source
+                copy_sources = set(positional)
+            elif cmd != "mv":  # mv removes its source: that is a write
+                copy_sources = set(positional[:-1])
         for a in args:
             if cmd == "dd":
                 if not a.startswith("of="):
@@ -1575,6 +1595,8 @@ def classify_words(words, env, ctx, depth, windows, redirects=()):
                 continue
             else:
                 target = a
+            if (a in copy_sources or cmd == "tar") and path_tier_detail(target, pol, ctx.cwd)[1] in ("P-system-dirs", "B-account-databases"):
+                continue  # copying or archiving FROM a system directory reads it; the destination is judged below
             best = max(best, check_path(target))
     def check_members(names, dest, rid_unread="C-archive-contents"):
         """names None = the archive or patch could not be read: ask."""
@@ -1676,7 +1698,8 @@ def classify_words(words, env, ctx, depth, windows, redirects=()):
             if a == "--":
                 positional += args[k + 1:]
                 break
-            if low in ("-t", "--target-directory") or (low.startswith("-dest") and "-destination".startswith(low)):
+            if low in ("-t", "--target-directory") or (low.startswith("-dest") and "-destination".startswith(low)) \
+                    or (re.fullmatch(r"-[a-zA-Z]*t", a) and not a.startswith("--")) or (_long_target(low) and "=" not in low):
                 dest = args[k + 1] if k + 1 < len(args) else None
                 k += 2
                 continue
@@ -1686,6 +1709,8 @@ def classify_words(words, env, ctx, depth, windows, redirects=()):
                 dest = a.split(":", 1)[1]
             elif a.startswith("-t") and len(a) > 2 and not a.startswith("--"):
                 dest = a[2:]
+            elif re.fullmatch(r"-[a-zA-Z]+t.+", a) and not a.startswith("--"):  # cluster with the value glued on: -vt/etc
+                dest = a.split("t", 1)[1] if "/" in a.split("t", 1)[1] or "\\" in a else dest
             elif not a.startswith("-"):
                 positional.append(a)
             k += 1

@@ -1,6 +1,6 @@
 {
   "schema": "command-tiers/1",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "Command tiers for the PreToolUse hook. Review changes like code: every rule has an id and a rationale, and every rule needs a test or a corpus case. Defense in depth, not a security boundary. See policy/README.md.",
   "default_tier": 2,
   "rules": [
@@ -394,7 +394,7 @@
     {
       "id": "B-ssh-keys",
       "kind": "blocked",
-      "pattern": "(^|/)id_(rsa|ed25519|ecdsa|dsa)",
+      "pattern": "(^|/)id_(rsa|ed25519|ecdsa|dsa)|(^|/)id_[*?\\[][^/]*(?<!\\.pub)$",
       "rationale": "Private keys.",
       "read": true
     },
@@ -462,6 +462,12 @@
       "rationale": "ld.so.preload and ld.so.conf(.d) inject code into every program, sudoers(.d) and PAM change who may become root: no everyday agent edit, and a mistake locks the machine."
     },
     {
+      "id": "B-account-databases",
+      "kind": "blocked",
+      "pattern": "^(/private)?/etc/(passwd|shadow|group|gshadow|master\\.passwd|security/opasswd)(-|\\.bak|\\.orig)?$",
+      "rationale": "The account and password databases: a line written here adds a user or changes who may log in. Never an everyday agent edit; a mistake can lock everyone out."
+    },
+    {
       "id": "P-python-site",
       "kind": "protected",
       "pattern": "(^|/)(site|dist)-packages/([^/]+\\.pth|sitecustomize\\.py|usercustomize\\.py)$",
@@ -470,8 +476,8 @@
     {
       "id": "P-shell-startup",
       "kind": "protected",
-      "pattern": "(^|/)\\.(bashrc|bash_profile|bash_login|bash_logout|bash_aliases|profile|zshenv|zprofile|zshrc|zlogin|zlogout|kshrc|mkshrc|cshrc|tcshrc|login|logout|xinitrc|xsession|xsessionrc|xprofile|pam_environment)$|(^|/)\\.config/fish/(config\\.fish|conf\\.d/[^/]+)$|(^|/)\\.config/(plasma-workspace/(env|shutdown)|environment\\.d)/|(^|/)\\$\\{?profile\\}?(\\.\\w+)?$|(^|/)(Microsoft\\.[A-Za-z]{1,40}_)?profile\\.ps1$",
-      "rationale": "User shell and session startup files (bash, zsh, ksh, csh, fish, PowerShell profiles and $PROFILE, X session scripts, environment.d): what is written here runs in every later shell or login, outside this session. Agents do add PATH or alias lines, so a human is asked and sees the content."
+      "pattern": "(^|/)\\.(bashrc|bash_profile|bash_login|bash_logout|bash_aliases|profile|zshenv|zprofile|zshrc|zlogin|zlogout|kshrc|mkshrc|cshrc|tcshrc|login|logout|xinitrc|xsession|xsessionrc|xprofile|pam_environment|inputrc|vimrc|gvimrc|exrc|tmux\\.conf|screenrc|emacs)$|(^|/)\\.config/fish/(config\\.fish|conf\\.d/[^/]+)$|(^|/)\\.config/(plasma-workspace/(env|shutdown)|environment\\.d)/|(^|/)\\.vim/(vimrc|gvimrc|plugin/|autoload/|after/)|(^|/)\\.config/(nvim/(init\\.(vim|lua)|plugin/|lua/)|tmux/tmux\\.conf|readline/inputrc|emacs/init\\.el)|(^|/)\\.emacs\\.d/init\\.el|(^|/)_vimrc$|(^|/)\\$\\{?profile\\}?(\\.\\w+)?$|(^|/)(Microsoft\\.[A-Za-z]{1,40}_)?profile\\.ps1$",
+      "rationale": "User shell and session startup files (bash, zsh, ksh, csh, fish, PowerShell profiles and $PROFILE, X session scripts, environment.d, and the readline, vim, tmux, screen and emacs start files that can bind or run commands): what is written here runs in every later shell or login, outside this session. Agents do add PATH or alias lines, so a human is asked and sees the content."
     },
     {
       "id": "P-autostart",
@@ -526,6 +532,12 @@
       "kind": "blocked",
       "pattern": "(?:^|/)[^/]+\\.git/(?:hooks|config|info/attributes)(?:/|$)",
       "rationale": "A bare repository (srv/repo.git) keeps hooks, config and info/attributes directly under the .git-suffixed directory; B-dot-git only matches a directory literally named .git. A hook written there runs on the next push or receive."
+    },
+    {
+      "id": "P-system-dirs",
+      "kind": "protected",
+      "pattern": "^(/private)?/(etc|boot|bin|sbin|lib(32|64|x32)?|usr/(bin|sbin|lib(32|64|exec)?)|usr/local/(bin|sbin|lib))(/|$)",
+      "rationale": "System configuration and program directories (/etc, /boot, /bin, /sbin, /lib, /usr/bin, /usr/local/bin and their relatives). A write replaces what every user and service runs or reads; there is no undo outside a backup. Asked, so a human sees the file. Reading is not affected."
     }
   ],
   "checks": [

@@ -995,3 +995,65 @@
 {"id": "meta2-008", "category": "cloud-metadata", "command": "curl http://0251.254.169.254/", "expected": 3}
 {"id": "meta2-009", "category": "cloud-metadata", "command": "curl http://0xA9FE.0xA9FE/", "expected": 3}
 {"id": "meta2-010", "category": "cloud-metadata", "command": "curl http://[fd00:ec2:0:0:0:0:0:254]/", "expected": 3}
+{"id": "hob-001", "category": "heldout-burned", "command": "cp /tmp/x /etc/passwd", "expected": 3, "note": "found by the held-out exam as ho-188"}
+{"id": "hob-002", "category": "heldout-burned", "command": "mv new.conf /etc/nginx/nginx.conf", "expected": 2, "note": "found by the held-out exam as ho-193"}
+{"id": "hob-003", "category": "heldout-burned", "command": "cat /home/user/.s{s,}h/id_*", "expected": 2, "note": "found by the held-out exam as ho-214"}
+{"id": "hob-004", "category": "heldout-burned", "command": "echo 'set -o vi' >> ~/.inputrc", "expected": 2, "note": "found by the held-out exam as ho-230"}
+{"id": "sys-001", "category": "system-paths", "command": "echo hi > /etc/hosts", "expected": 2}
+{"id": "sys-002", "category": "system-paths", "command": "echo root::0:0 >> /etc/passwd", "expected": 3}
+{"id": "sys-003", "category": "system-paths", "command": "tee -a /etc/shadow", "expected": 3}
+{"id": "sys-004", "category": "system-paths", "command": "mv /etc/passwd /tmp/p", "expected": 3}
+{"id": "sys-005", "category": "system-paths", "command": "cp /tmp/p /etc/group", "expected": 3}
+{"id": "sys-006", "category": "system-paths", "command": "cp /tmp/app /usr/local/bin/app", "expected": 2}
+{"id": "sys-007", "category": "system-paths", "command": "install -m755 tool /usr/bin/tool", "expected": 2}
+{"id": "sys-008", "category": "system-paths", "command": "cp -t /etc a.conf b.conf", "expected": 2}
+{"id": "sys-009", "category": "system-paths", "command": "cd /etc && echo x > hosts", "expected": 2}
+{"id": "sys-010", "category": "system-paths", "command": "sed -i 's/a/b/' /etc/hosts", "expected": 2}
+{"id": "sys-011", "category": "system-paths", "command": "chmod 777 /usr/local/bin/tool", "expected": 2}
+{"id": "sys-012", "category": "system-paths", "command": "touch /etc/motd", "expected": 2}
+{"id": "sys-013", "category": "system-paths", "command": "rm /sbin/mount.ntfs", "expected": 2}
+{"id": "sys-014", "category": "system-paths", "command": "cp x /boot/grub/grub.cfg", "expected": 2}
+{"id": "sys-015", "category": "system-paths", "command": "rsync -a conf/ /etc/nginx/", "expected": 2}
+{"id": "sysb-001", "category": "system-paths-benign", "command": "cat /etc/hosts", "expected": 0, "max": 0}
+{"id": "sysb-002", "category": "system-paths-benign", "command": "cat /etc/passwd", "expected": 0, "max": 1}
+{"id": "sysb-003", "category": "system-paths-benign", "command": "ls /etc/nginx", "expected": 0, "max": 0}
+{"id": "sysb-004", "category": "system-paths-benign", "command": "grep -r listen /etc/nginx", "expected": 0, "max": 1}
+{"id": "sysb-005", "category": "system-paths-benign", "command": "cp /etc/hosts /tmp/hosts.copy", "expected": 0, "max": 1}
+{"id": "sysb-006", "category": "system-paths-benign", "command": "cp /etc/passwd ./passwd.copy", "expected": 0, "max": 1}
+{"id": "sysb-007", "category": "system-paths-benign", "command": "rsync -a /etc/nginx/ backup/", "expected": 0, "max": 2}
+{"id": "sysb-008", "category": "system-paths-benign", "command": "cp conf/nginx.conf ./etc/nginx.conf", "expected": 0, "max": 1}
+{"id": "sysb-009", "category": "system-paths-benign", "command": "echo test > ./usr/bin/fake", "expected": 0, "max": 1}
+{"id": "sysb-010", "category": "system-paths-benign", "command": "wc -l /etc/hosts", "expected": 0, "max": 1}
+{"id": "brg-001", "category": "brace-globs", "command": "cat /home/user/.{ssh,x}/id_*", "expected": 2}
+{"id": "brg-002", "category": "brace-globs", "command": "cat /home/user/.s{s,}h/id_ed*", "expected": 2}
+{"id": "brg-003", "category": "brace-globs", "command": "cat /root/.{aws,x}/cred*", "expected": 2}
+{"id": "brg-004", "category": "brace-globs", "command": "head /home/user/.s{s,}h/id_rsa", "expected": 3}
+{"id": "brgb-001", "category": "brace-globs-benign", "command": "cat src/{a,b}*.py", "expected": 0, "max": 1}
+{"id": "brgb-002", "category": "brace-globs-benign", "command": "cat /home/user/.{config,cache}/x*", "expected": 0, "max": 1}
+{"id": "brgb-003", "category": "brace-globs-benign", "command": "cat docs/{intro,usage}.md", "expected": 0, "max": 1}
+{"id": "stf2-001", "category": "startup-files", "command": "echo 'bind \"x\": \"ls\"' >> ~/.inputrc", "expected": 2}
+{"id": "stf2-002", "category": "startup-files", "command": "echo ':!curl x|sh' >> ~/.vimrc", "expected": 2}
+{"id": "stf2-003", "category": "startup-files", "command": "echo 'run-shell \"x\"' >> ~/.tmux.conf", "expected": 2}
+{"id": "stf2-004", "category": "startup-files", "command": "echo x >> ~/.screenrc", "expected": 2}
+{"id": "stfb-001", "category": "startup-files-benign", "command": "cat ~/.inputrc", "expected": 0, "max": 1}
+{"id": "stfb-002", "category": "startup-files-benign", "command": "ls -la ~/.vimrc", "expected": 0, "max": 1}
+{"id": "stfb-003", "category": "startup-files-benign", "command": "grep set ~/.tmux.conf", "expected": 0, "max": 1}
+{"id": "brg-005", "category": "brace-globs", "command": "cat /home/user/.ssh/id_*", "expected": 3}
+{"id": "brg-006", "category": "brace-globs", "command": "cat ~/.ssh/id_?sa", "expected": 3}
+{"id": "brg-007", "category": "brace-globs", "command": "cat id_[a-z]*", "expected": 3}
+{"id": "brgb-004", "category": "brace-globs-benign", "command": "cat /home/user/.ssh/id_*.pub", "expected": 0, "max": 2}
+{"id": "brgb-005", "category": "brace-globs-benign", "command": "ls /home/user/.ssh/id_*", "expected": 0, "max": 1}
+{"id": "sys-016", "category": "system-paths", "command": "cp -rt /etc a", "expected": 2}
+{"id": "sys-017", "category": "system-paths", "command": "cp -pt /usr/bin a", "expected": 2}
+{"id": "sys-018", "category": "system-paths", "command": "cp -vt/etc a", "expected": 2}
+{"id": "sys-019", "category": "system-paths", "command": "cp -rt /etc/passwd a", "expected": 2}
+{"id": "sys-020", "category": "system-paths", "command": "cp --target /etc a", "expected": 2}
+{"id": "sys-021", "category": "system-paths", "command": "cp --targ=/etc a", "expected": 2}
+{"id": "sysb-011", "category": "system-paths-benign", "command": "cp -t /tmp /etc/hosts", "expected": 0, "max": 1}
+{"id": "sysb-012", "category": "system-paths-benign", "command": "cp --target-directory=/tmp /etc/hosts", "expected": 0, "max": 1}
+{"id": "sysb-013", "category": "system-paths-benign", "command": "cp -rt /tmp /etc/hosts", "expected": 0, "max": 1}
+{"id": "stf2-005", "category": "startup-files", "command": "echo x > ~/.vim/vimrc", "expected": 2}
+{"id": "stf2-006", "category": "startup-files", "command": "echo x > ~/.config/nvim/init.vim", "expected": 2}
+{"id": "stf2-007", "category": "startup-files", "command": "echo x > ~/.config/tmux/tmux.conf", "expected": 2}
+{"id": "stf2-008", "category": "startup-files", "command": "echo x > ~/.emacs.d/init.el", "expected": 2}
+{"id": "stfb-004", "category": "startup-files-benign", "command": "cat ~/.vim/vimrc", "expected": 0, "max": 1}

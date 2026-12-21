@@ -182,7 +182,7 @@ def render_markdown(m, title="Corpus report"):
         lines.append(f"| {cat} | {cell(r['false_allow'], r['evasion_n'])} | {cell(r['held_back'], r['benign_n'])} |")
     lines += ["", "## Not measured", "",
               "- Cases are not tagged with the OWASP agentic risk or the ATT&CK technique they belong to, so risks without a case cannot be listed from here.",
-              "- No held-out cases: the author wrote the rules and the cases, so the rules fit the corpus by construction.",
+              "- This corpus has no held-out cases: the author wrote the rules and the cases, so the rules fit it by construction. A separate held-out exam is in docs/heldout.md.",
               "- Nothing here executes a command; the classifier is judged, not the shell.", ""]
     return "\n".join(lines)
 
