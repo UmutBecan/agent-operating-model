@@ -1,0 +1,12 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^(Bash|exec_command|shell|local_shell|shell_command|unified_exec|apply_patch|Edit|Write|mcp__.*)$",
+        "hooks": [
+          { "type": "command", "command": "sh /ABSOLUTE/PATH/TO/agent-operating-model/hooks/run_hook.sh --shell codex", "timeout": 30, "statusMessage": "Checking against the command-tier policy" }
+        ]
+      }
+    ]
+  }
+}

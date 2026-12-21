@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "hooks": {
+    "beforeShellExecution": [ { "command": "sh /ABSOLUTE/PATH/TO/agent-operating-model/hooks/run_hook.sh --shell cursor", "timeout": 30, "failClosed": true } ],
+    "beforeReadFile": [ { "command": "sh /ABSOLUTE/PATH/TO/agent-operating-model/hooks/run_hook.sh --shell cursor", "timeout": 30, "failClosed": true } ],
+    "beforeMCPExecution": [ { "command": "sh /ABSOLUTE/PATH/TO/agent-operating-model/hooks/run_hook.sh --shell cursor", "timeout": 30, "failClosed": true } ]
+  }
+}

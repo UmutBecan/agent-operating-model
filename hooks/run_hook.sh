@@ -21,7 +21,7 @@ done
 for py in python3 python py; do
   if command -v "$py" >/dev/null 2>&1 &&
      "$py" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' >/dev/null 2>&1; then
-    if [ -n "$guard" ]; then "$guard" "$limit" "$py" "$here/pretooluse_tiers.py"; else "$py" "$here/pretooluse_tiers.py"; fi
+    if [ -n "$guard" ]; then "$guard" "$limit" "$py" "$here/pretooluse_tiers.py" "$@"; else "$py" "$here/pretooluse_tiers.py" "$@"; fi
     rc=$?
     case $rc in
       0|2) exit "$rc" ;;
