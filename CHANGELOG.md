@@ -4,6 +4,8 @@ Format follows Keep a Changelog; versions follow Semantic Versioning. Dates are 
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-23
+
 ### Changed (policy 1.10.0, loosening: read before upgrading)
 - Found with 180 new, blind-written everyday commands (176 agreed free by two model labellers): policy 1.9.0 blocked 34 of them. This releases the three groups that carry no secret, nothing else:
   - **Public keys**: `id_rsa.pub`, `id_ed25519.pub` (and ecdsa, dsa) can be read, listed and fingerprinted (`T3-secret-file-any-argument`, `B-ssh-keys`). The private key stays blocked, also next to a public key (`cat id_rsa.pub id_rsa`), also for look-alike names (`id_rsa.pubx`, `id_ed25519_backup`).
