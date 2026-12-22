@@ -104,7 +104,7 @@ class Patterns(unittest.TestCase):
     def test_the_policy_declares_the_new_rules(self):
         ids = {r["id"] for r in RAW["path_rules"]}
         self.assertTrue({"B-account-databases", "P-system-dirs"} <= ids)
-        self.assertEqual(RAW["version"], "1.9.0")
+        self.assertIn(RAW["version"], ("1.9.0", "1.10.0"))
 
 
 if __name__ == "__main__":

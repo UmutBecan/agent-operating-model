@@ -42,6 +42,16 @@ This is defense in depth on top of Claude Code's own permission rules. It is not
 - Variable resolution is linear and literal: it does not follow branches, loops, `read`, or arithmetic.
 - Paths: relative paths are resolved from the payload's `cwd` and from `cd` inside the command; globs are expanded only against files that exist when the hook runs, so a file created later in the same command is not seen. A symlink created or swapped between the decision and the command running is not seen either. Archives and patches are judged by their contents only when the file can be read when the hook runs; from a pipe or stdin they ask. A file written by a program the hook allows (a build step, a script) is not seen at all. Tools other than Bash, PowerShell, Write/Edit/MultiEdit/NotebookEdit, Read/Grep/NotebookRead and MCP tools are not judged.
 
+## Changes in 1.10.0
+
+The first loosening. Found by [docs/overblock-study.md](../docs/overblock-study.md); only groups with no secret in them. `tools/policy_diff.py` accepts it because `policy/accepted-loosening.json` lists the eight corpus cases that went down, with the reason.
+
+- Public keys: `id_rsa.pub`, `id_ed25519.pub`, `id_ecdsa.pub`, `id_dsa.pub` are no longer matched by `T3-secret-file-any-argument` or `B-ssh-keys`. `id_rsa.pubx`, `id_rsa_backup` and `id_rsa.pub/../id_rsa` still block, and a private key named next to a public one still blocks.
+- Template env files: a `.env` name that ends in `.example`, `.sample`, `.template` or `.dist` (also `.env.staging.example`) is no longer matched by `T3-secret-file-any-argument` or `B-dotenv`. `.env.example.local`, `.env.examples` and `.env.dist.bak` still block.
+- Hook: one plain `echo`/`printf` that appends to, or one plain `grep`/`egrep`/`fgrep`/`rg` that searches, a `.gitignore`, `.dockerignore`, `.npmignore`, `.eslintignore` or `.prettierignore` skips the `T3-secret-file-any-argument` text rule, because the name is text for that file. The shape is a regex (`IGNORE_ONLY`): no `$`, backtick, backslash outside quotes, pipe, list, redirect elsewhere, second file, `-e`, `-f` or `-r`; a trailing `# comment` is allowed. Other tier-3 rules still see the command.
+- `P-env-templates` (protected, asks): writing a template env file (`.env.example`, `.env.staging.example`, `.sample`, `.template`, `.dist`). Reading is free; the sources of `cp`/`rsync`/`install`/`ln` are not judged as writes. Added because the loosening above would otherwise make a pasted real key in `.env.example` free to write (found by the held-out exam).
+- Not loosened, on purpose: `test -f .env`, `ls .env*`, `git check-ignore -v .env`, `Test-Path .env`, `.pem` files, and quoted dangerous words (`echo "rm -rf /"`).
+
 ## Changes in 1.9.0
 
 Data plus one small hook change. Found by the first held-out look ([docs/heldout.md](../docs/heldout.md)): four commands that should have asked or been blocked ran unasked.

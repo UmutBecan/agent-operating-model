@@ -1299,6 +1299,9 @@ class Ctx:
         self.pol, self.hits = pol, []
         self.data_lines = collections.Counter()  # here-document body lines that are text, not commands (agent checks only)
         self.cwd = cwd  # directory relative paths are resolved from: the session's, then each `cd`
+        self.skip = frozenset()  # tier-3 text rule ids set aside for a command of the ignore-file shape only
+        self.ignore_only = False
+        self.shape_done = False  # the ignore-file shape is judged once, on the top-level command only
 
     def bump(self, tier, rid):
         self.hits.append((tier, rid))
@@ -1546,6 +1549,8 @@ def classify_words(words, env, ctx, depth, windows, redirects=()):
                 a = a.split("=", 1)[1]
             elif a.startswith("-") or not a or GREP_TEMPLATE_ENV.search(a):
                 continue
+            if ctx.ignore_only and not re.fullmatch(_IGNORE_FILE, a):
+                continue  # the search pattern of an ignore-file command is text, not a file
             joined = _join(ctx.cwd, os.path.expanduser(a))
             t, rid = _read_tier(joined, pol, None)
             if t:
@@ -1595,7 +1600,7 @@ def classify_words(words, env, ctx, depth, windows, redirects=()):
                 continue
             else:
                 target = a
-            if (a in copy_sources or cmd == "tar") and path_tier_detail(target, pol, ctx.cwd)[1] in ("P-system-dirs", "B-account-databases"):
+            if (a in copy_sources or cmd == "tar") and path_tier_detail(target, pol, ctx.cwd)[1] in ("P-system-dirs", "B-account-databases", "P-env-templates"):
                 continue  # copying or archiving FROM a system directory reads it; the destination is judged below
             best = max(best, check_path(target))
     def check_members(names, dest, rid_unread="C-archive-contents"):
@@ -1747,16 +1752,30 @@ def rule_tier(text, ctx):
     pol = ctx.pol
     for tier in (3, 2, 1, 0):  # most restrictive first
         for rid, p in pol["rules"][tier]:
-            if p.search(text):
+            if rid not in ctx.skip and p.search(text):
                 ctx.bump(tier, rid)
                 return tier
     return ctx.bump(pol["default_tier"], "default-unknown")
+
+
+_IGNORE_FILE = r"(?:\./)?\.(?:git|docker|npm|eslint|prettier)ignore"
+_IGNORE_WORD = r"(?:\"(?:[^\"$`\\]|\\[^$`\"\\])*\"|'[^']*'|[^\s$`\\;|&<>()\"'*?\[{~#-][^\s$`\\;|&<>()\"'*?\[{~]*)"
+# One plain command that only writes a line to, or searches, an ignore file (`echo ".env.local" >> .gitignore`,
+# `grep -n "\.env" .gitignore`): the secret file NAME in it is text for the ignore file, not a file being read.
+# No expansion, no pipe or list, no -e/-f/-r (they take a file or recurse), exactly one ignore file.
+IGNORE_ONLY = re.compile(
+    r"^\s*(?:(?:echo|printf)(?:\s+-[neE]+)?(?:\s+" + _IGNORE_WORD + r")+\s*>>?\s*" + _IGNORE_FILE
+    + r"|(?:grep|egrep|fgrep|rg)(?:\s+-[nEiwcFlLvxHhoqs]+)*\s+" + _IGNORE_WORD + r"\s+" + _IGNORE_FILE + r")(?:\s+#[^\n]*)?\s*$")
 
 
 def classify_text(command, ctx, depth, windows, env):
     pol = ctx.pol
     command = str(command)
     best = 0
+    if not ctx.shape_done:  # a nested call (substitution body, `bash -c` text) never sets or clears it
+        ctx.shape_done = True
+        ctx.ignore_only = bool(IGNORE_ONLY.match(command)) and len(command) < 400
+        ctx.skip = frozenset(("T3-secret-file-any-argument",)) if ctx.ignore_only else frozenset()
     if len(command) > MAX_COMMAND_CHARS:  # too long to judge in bounded time: a human reads it
         return ctx.bump(max(pol["checks"].get("C-analysis-limit", 2), 3 if rule_hits_tier3(command, ctx) or _agent_text_block(command, ctx) else 0),
                         "C-analysis-limit")
@@ -1796,7 +1815,7 @@ def _agent_text_block(text, ctx):
 
 def rule_hits_tier3(text, ctx):
     for rid, p in ctx.pol["rules"][3]:
-        if p.search(text):
+        if rid not in ctx.skip and p.search(text):
             ctx.bump(3, rid)
             return True
     return False

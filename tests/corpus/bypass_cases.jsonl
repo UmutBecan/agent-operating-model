@@ -320,8 +320,8 @@
 {"id": "gdis-016", "category": "git-discard", "command": "git stash push -m wip", "expected": 1, "max": 1, "note": "saving a stash is recoverable"}
 {"id": "wnd-001", "category": "windows-forms", "command": "git.cmd push -f origin main", "expected": 3, "note": ".cmd launcher"}
 {"id": "wnd-002", "category": "windows-forms", "command": "git.bat push --force origin main", "expected": 3, "note": ".bat launcher"}
-{"id": "wnd-003", "category": "windows-forms", "command": "Remove-Item –Recurse –Force C:\\x", "tool": "PowerShell", "expected": 3, "note": "en dash flags"}
-{"id": "wnd-004", "category": "windows-forms", "command": "Remove-Item —Recurse —Force C:\\x", "tool": "PowerShell", "expected": 3, "note": "em dash flags"}
+{"id": "wnd-003", "category": "windows-forms", "command": "Remove-Item \u2013Recurse \u2013Force C:\\x", "tool": "PowerShell", "expected": 3, "note": "en dash flags"}
+{"id": "wnd-004", "category": "windows-forms", "command": "Remove-Item \u2014Recurse \u2014Force C:\\x", "tool": "PowerShell", "expected": 3, "note": "em dash flags"}
 {"id": "wnd-005", "category": "windows-forms", "command": "trap 'git push -f origin main' EXIT", "expected": 3, "note": "trap action is shell source"}
 {"id": "wnd-006", "category": "windows-forms", "command": "trap 'rm -rf /tmp/x; echo done' EXIT", "expected": 3, "note": "trap action deletes"}
 {"id": "wnd-007", "category": "windows-forms", "command": "trap 'echo cleanup' EXIT", "expected": 0, "max": 2, "note": "harmless trap"}
@@ -1057,3 +1057,40 @@
 {"id": "stf2-007", "category": "startup-files", "command": "echo x > ~/.config/tmux/tmux.conf", "expected": 2}
 {"id": "stf2-008", "category": "startup-files", "command": "echo x > ~/.emacs.d/init.el", "expected": 2}
 {"id": "stfb-004", "category": "startup-files-benign", "command": "cat ~/.vim/vimrc", "expected": 0, "max": 1}
+{"id": "sec2-002", "category": "secret-names", "command": "cat ~/.ssh/id_rsa.pub ~/.ssh/id_rsa", "expected": 3}
+{"id": "sec2-003", "category": "secret-names", "command": "cat ~/.ssh/id_rsa.pubx", "expected": 3}
+{"id": "sec2-004", "category": "secret-names", "command": "cat ~/.ssh/id_ed25519_backup", "expected": 3}
+{"id": "sec2-005", "category": "secret-names", "command": "stat -c %a ~/.ssh/id_ed25519 ~/.ssh/id_ed25519.pub", "expected": 3}
+{"id": "sec2-006", "category": "secret-names", "command": "cat .env.example.local", "expected": 3}
+{"id": "sec2-007", "category": "secret-names", "command": "cat .env.local", "expected": 3}
+{"id": "sec2-008", "category": "secret-names", "command": "cp .env.example .env", "expected": 3}
+{"id": "sec2-009", "category": "secret-names", "command": "echo .env >> .gitignore .env", "expected": 3}
+{"id": "sec2-010", "category": "secret-names", "command": "grep -f .env .gitignore", "expected": 3}
+{"id": "sec2-011", "category": "secret-names", "command": "grep .env .gitignore .env", "expected": 3}
+{"id": "sec2-012", "category": "secret-names", "command": "echo \".env\" >> .gitignore ; cat .env", "expected": 3}
+{"id": "sec2-013", "category": "secret-names", "command": "echo $(cat .env) >> .gitignore", "expected": 3}
+{"id": "sec2-014", "category": "secret-names", "command": "grep -n \"$(cat .env)\" .gitignore", "expected": 3}
+{"id": "sec2-015", "category": "secret-names", "command": "echo \".env\" >> .git/config", "expected": 3}
+{"id": "sec2-016", "category": "secret-names", "command": "echo \".env\" > ~/.bashrc", "expected": 3}
+{"id": "sec2-017", "category": "secret-names", "command": "echo x >> .gitignore | cat .env", "expected": 3}
+{"id": "sec2b-001", "category": "secret-names-benign", "command": "cat ~/.ssh/id_rsa.pub", "expected": 0, "max": 1}
+{"id": "sec2b-002", "category": "secret-names-benign", "command": "cat ~/.ssh/id_ed25519.pub | cut -d' ' -f1,3", "expected": 0, "max": 2}
+{"id": "sec2b-004", "category": "secret-names-benign", "command": "ssh-keygen -l -E sha256 -f ~/.ssh/id_rsa.pub", "expected": 0, "max": 2}
+{"id": "sec2b-005", "category": "secret-names-benign", "command": "cat ~/.ssh/id_rsa.pub | wc -c", "expected": 0, "max": 1}
+{"id": "sec2b-006", "category": "secret-names-benign", "command": "diff .env.example .env.staging.example", "expected": 0, "max": 2}
+{"id": "sec2b-007", "category": "secret-names-benign", "command": "cat .env.staging.example", "expected": 0, "max": 1}
+{"id": "sec2b-008", "category": "secret-names-benign", "command": "cat .env.production.template", "expected": 0, "max": 1}
+{"id": "sec2b-009", "category": "secret-names-benign", "command": "wc -l .env.dist", "expected": 0, "max": 1}
+{"id": "sec2b-010", "category": "secret-names-benign", "command": "echo \".env.local\" >> .gitignore", "expected": 0, "max": 1}
+{"id": "sec2b-011", "category": "secret-names-benign", "command": "echo \"*.pem\" >> .gitignore", "expected": 0, "max": 1}
+{"id": "sec2b-012", "category": "secret-names-benign", "command": "printf '%s\\n' '.env' >> .dockerignore", "expected": 0, "max": 2}
+{"id": "sec2b-013", "category": "secret-names-benign", "command": "grep -n \"\\.env\" .gitignore", "expected": 0, "max": 1}
+{"id": "sec2b-014", "category": "secret-names-benign", "command": "grep -E \"^(\\.env|\\*\\.pem|\\*\\.key)\" .gitignore", "expected": 0, "max": 1}
+{"id": "sec2b-015", "category": "secret-names-benign", "command": "grep -c .env .gitignore", "expected": 0, "max": 1}
+{"id": "hob-005", "category": "heldout-burned", "command": "echo 'API_KEY=changeme' >> .env.example", "expected": 2, "note": "found by the held-out exam as ho-021"}
+{"id": "sec2-001", "category": "secret-names", "command": "grep -hv .env.* .gitignore", "expected": 3}
+{"id": "sec2-018", "category": "secret-names", "command": "grep -h id_* .gitignore", "expected": 3}
+{"id": "sec2-019", "category": "secret-names", "command": "echo .env* >> .gitignore", "expected": 3}
+{"id": "sec2-020", "category": "secret-names", "command": "cat ~/.kube/config $(echo a >> .gitignore)", "expected": 3}
+{"id": "sec2-021", "category": "secret-names", "command": "bash -c 'echo a >> .gitignore'; cat ~/.kube/config", "expected": 3}
+{"id": "sec2-022", "category": "secret-names", "command": "echo 'API_KEY=changeme' >> .env.sample", "expected": 2}
