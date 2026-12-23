@@ -16,10 +16,10 @@ If you changed the material, add: "Changes were made." Do not suggest that the a
 | Part | License |
 |---|---|
 | Everything not listed below (documents, templates, diagrams) | CC BY 4.0 (`LICENSE`) |
-| `scripts/`, `hooks/`, `tests/` (software) | MIT (`LICENSE-CODE`) |
+| `scripts/`, `hooks/`, `policy/`, `tools/`, `tests/`, `adapters/`, `examples/`, `.claude-plugin/`, `.github/workflows/` (software, policy and configuration; not the Markdown files in them, which are documents) | MIT (`LICENSE-CODE`) |
 
 ## Earlier versions
 Copies obtained before this change were published under the MIT License and stay under those terms for the people who received them.
 New versions of the documents are available under CC BY 4.0 only.
 
-Questions about permission or a different arrangement: destek@korantix.io
+Questions about permission or a different arrangement: support@korantix.io

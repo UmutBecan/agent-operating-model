@@ -57,7 +57,7 @@ Drop-in files in a `managed-settings.d/` folder next to it are merged in alphabe
 
 Paths in deny rules: `./path` (or a bare `path`) is relative to the current directory, `//path` is absolute, `~/path` is under the home folder. A single leading `/` anchors at the settings source, which is the project root for project settings; the example uses `./` so the meaning does not depend on where the managed file lives.
 
-**Pin a reviewed version.** A marketplace source accepts `"ref"` (a branch, a tag, or a full commit SHA on recent Claude Code versions), for example `{ "source": "github", "repo": "UmutBecan/agent-operating-model", "ref": "v0.4.0" }`; on the command line, `/plugin marketplace add UmutBecan/agent-operating-model#v0.4.0`. Pin to the release you reviewed and move the pin on purpose.
+**Pin a reviewed version.** A marketplace source accepts `"ref"` (a branch, a tag, or a full commit SHA on recent Claude Code versions), for example `{ "source": "github", "repo": "UmutBecan/agent-operating-model", "ref": "v0.15.0" }`; on the command line, `/plugin marketplace add UmutBecan/agent-operating-model#v0.15.0`. Pin to the release you reviewed and move the pin on purpose. v0.15.0 does not yet judge the tools that schedule work, start remote work, send messages or publish; that comes with 0.16.0.
 
 **Auto mode rules** can also be set in managed settings (`autoMode` with `environment`, `soft_deny`, `hard_deny`). Start each list with `"$defaults"`; see [templates/auto-mode.md](../templates/auto-mode.md).
 
