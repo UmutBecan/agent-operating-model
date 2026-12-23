@@ -136,7 +136,7 @@ class ReadmeNumbers(unittest.TestCase):
         r = compare_baseline.run()
         with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
             readme = f.read()
-        self.assertIn(f"The same {r['cases']} evasion attempts", readme)
+        self.assertIn(f"The same {r['cases']} cases", readme)
         self.assertIn(f"{r['risky']} of which should need", readme)
         self.assertIn(f"| {r['setups']['none']['false_allow']} | 0 |", readme)
         self.assertIn(f"| {r['setups']['patterns']['blocked']} |", readme)

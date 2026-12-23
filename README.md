@@ -8,7 +8,7 @@ You do not need a framework. You need a few files the agents read every session 
 
 **[Block a risky Bash command in Claude Code](examples/claude-code-permissions/README.md)**: a copyable demo of allow, ask and block, with real hook output; the rules come from the [failure log](docs/failure-log.md).
 
-**In plain words.** AI coding assistants can run commands on your computer. This repository is a set of files and small checks that say what the assistant may do on its own, what needs your approval and what is never allowed, and that keep a dated list of open decisions so none is forgotten. You copy the files into your project; nothing is installed.
+**In plain words.** AI coding assistants can run commands on your computer. This repository is a set of files and small checks that say what the assistant may do on its own, what needs your approval and what is never allowed, and that keep a dated list of open decisions so none is forgotten. You can copy the files into your project, or install the repository as a Claude Code plugin.
 
 ## Install as a Claude Code plugin
 
@@ -23,7 +23,7 @@ This turns on the guard hook for every Bash, PowerShell, file and MCP call and f
 
 ## Installed versus not installed
 
-The same 1096 evasion attempts (`tests/corpus/bypass_cases.jsonl`), 753 of which should need a human or be blocked, under three setups. Run it yourself: `python tools/compare_baseline.py`.
+The same 1096 cases (`tests/corpus/bypass_cases.jsonl`), 753 of which should need a human or be blocked, under three setups. Run it yourself: `python tools/compare_baseline.py`.
 
 | Setup | Risky commands that run without a human | Of the 433 that must be blocked, blocked |
 |---|---|---|
