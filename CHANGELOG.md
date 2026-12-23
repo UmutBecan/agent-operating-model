@@ -4,6 +4,10 @@ Format follows Keep a Changelog; versions follow Semantic Versioning. Dates are 
 
 ## [Unreleased]
 
+### Changed (documentation)
+- The license scope names every software folder: `policy/`, `tools/`, `adapters/` and `examples/` are MIT, like `scripts/`, `hooks/` and `tests/`.
+- `docs/enterprise.md` pins an existing release tag. README: the 60-second start comes before the plugin install, whose details are folded. FAQ and prior art mention the adapters and the plugin.
+
 ## [0.16.0] - 2026-12-23
 
 ### Added

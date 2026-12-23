@@ -45,7 +45,7 @@
   <text class="sans word" x="640" y="465" fill="#a3151b">Blocked</text>
   <text class="mono why" x="800" y="463">deny rule, hook tier 3</text>
 
-  <text class="sans foot" x="80" y="548">229 bypass cases replayed in CI. Not a sandbox.</text>
+  <text class="sans foot" x="80" y="548">Rules tested against a case corpus in CI. Not a sandbox.</text>
   <text class="mono foot" x="80" y="590" style="font-size:22px">github.com/UmutBecan/agent-operating-model</text>
   <text class="sans foot" x="1200" y="590" text-anchor="end">MIT code, CC BY 4.0 docs</text>
 </svg>

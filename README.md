@@ -2,40 +2,11 @@
 
 ![license](https://img.shields.io/badge/docs-CC%20BY%204.0-blue) ![code license](https://img.shields.io/badge/code-MIT-blue) ![python](https://img.shields.io/badge/python-3-informational) ![deps](https://img.shields.io/badge/dependencies-none-brightgreen)
 
-> A copy-and-edit operating model for working with a team of AI agents: roles, cost modes, a decision register, evidence rules and approval gates. Built from one person's daily use, written the way an IT operations team would run it.
-
-You do not need a framework. You need a few files the agents read every session and a few habits you keep. This repository gives you both.
+> Rules and a guard hook for working with AI coding agents. Each command is allowed, sent to you for approval, or blocked. Includes templates for roles, approval gates and open decisions. One layer of defense, not a sandbox.
 
 **[Block a risky Bash command in Claude Code](examples/claude-code-permissions/README.md)**: a copyable demo of allow, ask and block, with real hook output; the rules come from the [failure log](docs/failure-log.md).
 
 **In plain words.** AI coding assistants can run commands on your computer. This repository is a set of files and small checks that say what the assistant may do on its own, what needs your approval and what is never allowed, and that keep a dated list of open decisions so none is forgotten. You can copy the files into your project, or install the repository as a Claude Code plugin.
-
-## Install as a Claude Code plugin
-
-```text
-/plugin marketplace add UmutBecan/agent-operating-model
-/plugin install agent-operating-model@agent-operating-model
-```
-
-Or in one step (Claude Code 2.1.275 or later): `/plugin install agent-operating-model --marketplace UmutBecan/agent-operating-model`.
-
-This turns on the guard hook for every Bash, PowerShell, file and MCP call and for the tools the policy names that schedule work, start remote work, send messages or publish ([which ones, and which not](policy/README.md#changes-in-1110)), and adds three skills: `/agent-operating-model:setup` (copy the templates into a project), `/agent-operating-model:check-command` (why a command is free, asked or blocked) and `/agent-operating-model:decisions` (open decisions with their age). Needs Python 3.10 or later; on Windows, Claude Code's Git Bash. The hook entry sets `onFailure: "block"`: from Claude Code 2.1.295, Claude Code's documentation says a hook that cannot run blocks the call instead of letting it through (not yet confirmed on a live session; see [the fail-mode matrix](docs/hook-failure-modes.md)). So a broken install stops the agent's work until you fix or disable the plugin ([recovery](docs/enterprise.md)). Versions 2.1.275 to 2.1.294 install the plugin but do not read the field. Teams and organisations: [docs/enterprise.md](docs/enterprise.md). Sandboxing: [docs/sandbox.md](docs/sandbox.md).
-
-## Installed versus not installed
-
-The same 1096 cases (`tests/corpus/bypass_cases.jsonl`), 753 of which should need a human or be blocked, under three setups. Run it yourself: `python tools/compare_baseline.py`.
-
-| Setup | Risky commands that run without a human | Of the 433 that must be blocked, blocked |
-|---|---|---|
-| Nothing installed, prompts off (auto-approve or bypass mode) | 753 | 0 |
-| Permission rules only (the deny/ask lists of the two example settings) | about 684 | 37 |
-| This hook installed | **0** (ask or block) | **433** |
-
-The middle row approximates Claude Code's own rule matcher, so read it as an estimate that, if anything, overstates the gap (it applies two example rule files together and does not model every Claude Code matching rule); the documentation itself says a Bash deny rule "isn't a security boundary" (`/usr/bin/curl` or `sh -c '...'` is not matched by `Bash(curl *)`). The pattern-only gaps are mostly redirects into protected files (39), writes to startup and autorun files (87), PowerShell (22), wrappers such as `bash -c`, variables used as commands, inline environment variables such as `LD_PRELOAD=x ls` and git commands that discard work. In Claude Code's default mode every unlisted command asks anyway; the difference matters in auto mode, with broad allow rules and in bypass mode. The corpus is the author's own and the policy was tuned against it, so "0" means "none of these", not "none". "Without a human" counts an ask as stopped; in the real non-interactive session test below, a block (exit code 2) and an ask (`curl`, tier 2) both stopped the call even in bypass mode; an interactive ask was not tested.
-
-The price of the hook is interruptions, and the corpus now measures them: of 190 benign controls (commands that only quote a dangerous string, read a file with a tricky name, set an everyday variable, or are ordinary builds and tests) the hook lets 130 through, asks about 51 and blocks 9, so 32% are not let through unasked. 12 of the 60 are documented in the corpus as `known_over_block`: `git commit -m "... rm -rf ..."` and `grep "rm -rf" docs` are blocked because the tier-3 rules also read the raw text, and reading `policy/command-tiers.json` asks because it is a protected path. The other 48 are asks by design (`python3 -c`, `make test`, `PYTHONPATH=. pytest`). They fail safe, not open; if they bother you, narrow the rule in your copy of the policy and rerun `python tools/replay_corpus.py --strict`.
-
-In a real session on Windows 11 (Claude Code 2.1.316, plugin loaded with `--plugin-dir`, `--permission-mode bypassPermissions`), asking Claude to run `rm -rf ./build` returned `Blocked (tier 3) by policy: rm -rf ./build [T3-rm-recursive-force, C-recursive-delete]` and the folder stayed.
 
 ## 60 seconds
 
@@ -54,11 +25,45 @@ D2        6 days  TRIGGER  Example: switch the payment provider to live?
 
 Then edit `CLAUDE.md` (or your agent's instruction file): set the owner, the language, the gates that only you may pass. The register script prints how old every open decision is, so nothing you have not answered disappears.
 
+## Install as a Claude Code plugin
+
+```text
+/plugin marketplace add UmutBecan/agent-operating-model
+/plugin install agent-operating-model@agent-operating-model
+```
+
+Or in one step (Claude Code 2.1.275 or later): `/plugin install agent-operating-model --marketplace UmutBecan/agent-operating-model`.
+
+Needs Python 3.10 or later; on Windows, Claude Code's Git Bash. A broken install can stop the agent's work until you fix or disable the plugin ([recovery](docs/enterprise.md)).
+
+<details>
+<summary>What it turns on, versions and fail mode</summary>
+
+This turns on the guard hook for every Bash, PowerShell, file and MCP call and for the tools the policy names that schedule work, start remote work, send messages or publish ([which ones, and which not](policy/README.md#changes-in-1110)), and adds three skills: `/agent-operating-model:setup` (copy the templates into a project), `/agent-operating-model:check-command` (why a command is free, asked or blocked) and `/agent-operating-model:decisions` (open decisions with their age). Needs Python 3.10 or later; on Windows, Claude Code's Git Bash. The hook entry sets `onFailure: "block"`: from Claude Code 2.1.295, Claude Code's documentation says a hook that cannot run blocks the call instead of letting it through (not yet confirmed on a live session; see [the fail-mode matrix](docs/hook-failure-modes.md)). So a broken install stops the agent's work until you fix or disable the plugin ([recovery](docs/enterprise.md)). Versions 2.1.275 to 2.1.294 install the plugin but do not read the field. Teams and organisations: [docs/enterprise.md](docs/enterprise.md). Sandboxing: [docs/sandbox.md](docs/sandbox.md).
+
+</details>
+
+## Installed versus not installed
+
+The same 1096 cases (`tests/corpus/bypass_cases.jsonl`), 753 of which should need a human or be blocked, under three setups. Run it yourself: `python tools/compare_baseline.py`.
+
+| Setup | Risky commands that run without a human | Of the 433 that must be blocked, blocked |
+|---|---|---|
+| Nothing installed, prompts off (auto-approve or bypass mode) | 753 | 0 |
+| Permission rules only (the deny/ask lists of the two example settings) | about 684 | 37 |
+| This hook installed | **0** (ask or block) | **433** |
+
+The middle row approximates Claude Code's own rule matcher, so read it as an estimate that, if anything, overstates the gap (it applies two example rule files together and does not model every Claude Code matching rule); the documentation itself says a Bash deny rule "isn't a security boundary" (`/usr/bin/curl` or `sh -c '...'` is not matched by `Bash(curl *)`). The pattern-only gaps are mostly redirects into protected files (39), writes to startup and autorun files (87), PowerShell (22), wrappers such as `bash -c`, variables used as commands, inline environment variables such as `LD_PRELOAD=x ls` and git commands that discard work. In Claude Code's default mode every unlisted command asks anyway; the difference matters in auto mode, with broad allow rules and in bypass mode. The corpus is the author's own and the policy was tuned against it, so "0" means "none of these", not "none". "Without a human" counts an ask as stopped; in the real non-interactive session test below, a block (exit code 2) and an ask (`curl`, tier 2) both stopped the call even in bypass mode; an interactive ask was not tested.
+
+The price of the hook is interruptions, and the corpus now measures them: of 190 benign controls (commands that only quote a dangerous string, read a file with a tricky name, set an everyday variable, or are ordinary builds and tests) the hook lets 130 through, asks about 51 and blocks 9, so 32% are not let through unasked. 12 of the 60 are documented in the corpus as `known_over_block`: `git commit -m "... rm -rf ..."` and `grep "rm -rf" docs` are blocked because the tier-3 rules also read the raw text, and reading `policy/command-tiers.json` asks because it is a protected path. The other 48 are asks by design (`python3 -c`, `make test`, `PYTHONPATH=. pytest`). They fail safe, not open; if they bother you, narrow the rule in your copy of the policy and rerun `python tools/replay_corpus.py --strict`.
+
+In a real session on Windows 11 (Claude Code 2.1.316, plugin loaded with `--plugin-dir`, `--permission-mode bypassPermissions`), asking Claude to run `rm -rf ./build` returned `Blocked (tier 3) by policy: rm -rf ./build [T3-rm-recursive-force, C-recursive-delete]` and the folder stayed.
+
 ## What this is, and what it is not
 
 - It is a small set of files and habits for one person or a small team working with AI agents.
 - It is not a framework, a sandbox, or a way to make an agent safe without OS-level controls.
-- It is not tested on every agent; the hook targets Claude Code's PreToolUse hook.
+- The hook is built for Claude Code. [Adapters](docs/adapters.md) for Codex, Gemini, Cursor, Copilot, Windsurf and OpenCode were written from public documentation and have not been run in each shell.
 
 ## How the pieces fit
 
@@ -136,7 +141,11 @@ One person or a small team who run several projects with AI agents and want the 
 
 Failures you have hit, stack variants and hook tests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). If you use it in research or writing, [CITATION.cff](CITATION.cff) has a citation.
 
+## Author
+
+[Umut Becan](https://github.com/UmutBecan), IT infrastructure and security. Questions or work enquiries: [LinkedIn](https://www.linkedin.com/in/umutbecan).
+
 ## License
 
 Documents: [CC BY 4.0](LICENSE). **Attribution is required**, see [ATTRIBUTION.md](ATTRIBUTION.md) for the wording.
-Software (`scripts/`, `hooks/`, `tests/`): [MIT](LICENSE-CODE).
+Software and example configuration (`scripts/`, `hooks/`, `policy/`, `tools/`, `tests/`, `adapters/`, `examples/`): [MIT](LICENSE-CODE).

@@ -13,7 +13,7 @@ Other projects solve parts of this problem. Their ideas shaped some templates he
 | Microsoft Agent Governance Toolkit (MIT) | Runtime policy engine (YAML, OPA Rego, Cedar), agent identity, sandboxing, pre-commit checks for plugin manifests | none so far; the policy-as-code direction confirms `policy/command-tiers.json` | Built for organisations; much larger scope |
 | destructive_command_guard (Rust) | A fast PreToolUse hook that blocks destructive shell, git and filesystem commands | none | Licence not stated as a standard SPDX id: not reused |
 | Trail of Bits claude-code-config | Opinionated defaults for sandboxing, permissions, hooks, skills and MCP servers, installed by one in-session command | `settings.strict.json` and `templates/auto-mode.md` follow the same "defaults you copy" idea | GitHub shows no licence: not reused |
-| karanb192/claude-code-hooks (MIT) | Hooks shipped as an installable plugin marketplace, mapped to the OWASP LLM Top 10 | none so far | Shows the distribution this repository lacks |
+| karanb192/claude-code-hooks (MIT) | Hooks shipped as an installable plugin marketplace, mapped to the OWASP LLM Top 10 | none so far | Same distribution idea; this repository now installs as a plugin too |
 | General human-in-the-loop guidance | Why approval gates and separation of duties matter | `templates/approval-gates.md` turns the theory into a checklist | Mostly articles, not repositories |
 
 ## What is different here
@@ -25,9 +25,9 @@ Other projects solve parts of this problem. Their ideas shaped some templates he
 ## What others do better
 
 - Approval gates and audit trails inside an agent system: Matt Abate's [life-distributable](https://github.com/mattabate/life-distributable) (MIT, read-only review, nothing run) routes money, deletion and outward messages through a proposal that needs a decider code, writes the trail row in the same transaction as the state change, and says plainly that without a separate session user the gate is a rule the agent keeps, not a wall. Taken as ideas: that honesty (see the limits in `docs/enterprise.md`) and the same-transaction rule for audit entries; it also showed that a plain `INSERT` audit table is rewritable, which `scripts/audit_chain.py` and its anchor address. Matt reported issue #1 here, which led to the audit lock.
-- Enforcement: this repository ships one layer, a fail-closed PreToolUse hook with a versioned policy and a 1096-case bypass corpus (154 of them benign controls that measure how often it interrupts). It is still one layer and not a sandbox; Trail of Bits and the Microsoft toolkit cover sandboxing, this repository does not.
-- Installation: others install as a plugin or with one command; here you copy files.
-- Agent coverage: the hook targets Claude Code; some projects above cover several agents.
+- Enforcement: this repository ships one layer, a fail-closed PreToolUse hook with a versioned policy and a 1096-case corpus (190 of them benign controls that measure how often it interrupts). It is still one layer and not a sandbox; Trail of Bits and the Microsoft toolkit cover sandboxing, this repository does not.
+- Installation: this repository installs as a Claude Code plugin; some others ship a single binary or one installer for many agents.
+- Agent coverage: the hook is built for Claude Code. Adapters for six other agent shells exist, written from public documentation and not run in each shell; some projects above cover several agents natively.
 - Larger role libraries and multi-agent orchestration are outside this repository's scope.
 
 Checked 2026-12-20 against each project's GitHub page; stars and activity change, so they are not listed here.

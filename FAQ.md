@@ -2,15 +2,15 @@
 
 ## Frequently asked
 
-**Does this work on Windows?** The scripts and hook are plain Python 3 (standard library only). The test suite was run on Windows 11 with Python 3.12 and passes (`python -m unittest discover -s tests`). On Linux and macOS it is expected to work but has not been run there by the author yet (unverified). Use `python` or `python3`, whichever your system has.
+**Does this work on Windows?** The scripts and hook are plain Python 3 (standard library only). The test suite was run on Windows 11 with Python 3.12 and passes (`python -m unittest discover -s tests`). CI runs the same tests on Linux, Windows and macOS. Use `python` or `python3`, whichever your system has.
 
 **How do I wire the hook into Claude Code?** See `docs/hook-setup.md`. Check the hook settings format against your Claude Code version; it changes.
 
 **Is the hook a sandbox?** No. It is one layer that blocks, asks or allows by command tier and fails closed. Pair it with OS permissions.
 
-**Which license?** Documents and templates: CC BY 4.0 (attribution required, see ATTRIBUTION.md). Software in `scripts/`, `hooks/`, `tests/`: MIT (see LICENSE-CODE). No third-party code is included; related projects are described, not copied, in `docs/prior-art.md`.
+**Which license?** Documents and templates: CC BY 4.0 (attribution required, see ATTRIBUTION.md). Software and example configuration in `scripts/`, `hooks/`, `policy/`, `tools/`, `tests/`, `adapters/`, `examples/`: MIT (see LICENSE-CODE). No third-party code is included; related projects are described, not copied, in `docs/prior-art.md`.
 
-**Can I use this with agents other than Claude Code?** The templates are plain Markdown and work with any agent that reads an instruction file. The hook targets Claude Code's PreToolUse hook; other agents are untested.
+**Can I use this with agents other than Claude Code?** The templates are plain Markdown and work with any agent that reads an instruction file. The hook is built for Claude Code. Adapters for Codex, Gemini, Cursor, Copilot, Windsurf and OpenCode are in [docs/adapters.md](docs/adapters.md); their field names come from public documentation and have not been run in each shell.
 
 **Do I need all the templates?** No. Start with `CLAUDE.md`, the decision register and the approval gates.
 
