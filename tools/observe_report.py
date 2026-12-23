@@ -36,11 +36,13 @@ import audit_chain  # noqa: E402
 import explain  # noqa: E402
 import pretooluse_tiers as hook  # noqa: E402
 
-ACTION = re.compile(r"^tier([0-3]) (decision|observed) \(policy (\S+) sha256:([0-9a-f]+)\)(?: \[(.*)\])?$")
+ACTION = re.compile(r"^tier([0-3]) (decision|observed) \(policy (\S+) sha256:([0-9a-f]+)\)(?: \[(.*)\])?(?: id:\S+)?$")
+OUTCOME = re.compile(r"^outcome (ok|failed|interrupted|unclear)(?: \((exit -?\d+|error)\))? tool:(\S+)(?: id:\S+)?$")
 SHADOW = re.compile(r"^shadow tier([0-3])->tier([0-3]) \(policy (\S+) sha256:([0-9a-f]+)\)(?: \[(.*)\])?$")
 SHADOW_ERROR = re.compile(r"^shadow error \((\w+)\)$")
 ENV_PREFIX = re.compile(r"^[A-Za-z_]\w*=\S*$")
-NO_RULE = {"default-unknown": "No rule matched, so the command asks by default (the hook does not know it)."}
+NO_RULE = {"default-unknown": "No rule matched, so the command asks by default (the hook does not know it).",
+           "loop-brake": "The same call had failed the same way three times in a row in one session, so the next one asked (docs/outcome-log.md)."}
 HINTS = (
     "A rule or program that asks often on commands you consider safe is a candidate for a narrower pattern or a tier-1 allow rule: "
     "write it, add a corpus case and a test, and run tools/policy_diff.py and tools/corpus_ratchet.py before it ships.",
@@ -87,12 +89,25 @@ def parse_entries(path, since=None):
                 shadows.append({"time": e.get("time", ""), "from": int(m.group(1)), "to": int(m.group(2)), "policy": m.group(3), "sha": m.group(4),
                                 "rules": split_rules(m.group(5)), "subject": subject})
                 continue
+            if OUTCOME.match(action):  # counted by count_outcomes
+                continue
             if SHADOW_ERROR.match(action):
                 if not skip:
                     errors += 1
                 continue
             other += 1
     return decisions, shadows, errors, other
+
+
+def count_outcomes(path, since=None):
+    """How the recorded calls ended: {"ok": n, "failed": n, "interrupted": n, "unclear": n}, only what occurs."""
+    counts = collections.Counter()
+    with open(path, encoding="utf-8") as f:
+        for e in (json.loads(line) for line in f if line.strip()):
+            m = OUTCOME.match(str(e.get("action", "")))
+            if m and not (since and str(e.get("time", "")) < since):
+                counts[m.group(1)] += 1
+    return dict(counts)
 
 
 def program(subject):
@@ -191,6 +206,8 @@ def render_text(r, md=False):
     else:
         L.append(f"- asks: {r['asks']}; the ask rate is unknown: this log has no tier-0 entries (observe mode was off, or the period holds none)")
     L.append(f"- blocked (tier 3): {r['blocked']}")
+    if r.get("outcomes"):
+        L.append("- how recorded calls ended (outcome hook): " + ", ".join(f"{k}: {n}" for k, n in sorted(r["outcomes"].items())))
 
     def sample(s):
         return f"    e.g. x{s['count']}  `{s['name']}`" if md else f"    e.g. x{s['count']}  {s['name']}"
@@ -259,10 +276,12 @@ def main(argv=None):
             print(f"BROKEN: the audit chain fails at line {bad}; not summarising a log that may have been edited.", file=sys.stderr)
             return 1
         parsed = parse_entries(args.log, args.since)
+        outcomes = count_outcomes(args.log, args.since)
     except (OSError, ValueError, UnicodeDecodeError, audit_chain.LockTimeout) as exc:
         print(f"cannot read {args.log}: {type(exc).__name__}: {str(exc)[:160]}", file=sys.stderr)
         return 2
     report = build_report(*parsed, explain.rationale_index(args.policy), args.top)
+    report["outcomes"] = outcomes
     if args.format == "json":
         print(json.dumps(report, indent=2, ensure_ascii=False))
     else:

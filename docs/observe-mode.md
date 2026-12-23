@@ -21,6 +21,8 @@ Set the variables for the Claude Code process: the shell, or the `env` block of 
 | 2 ask | asked, recorded | unchanged (`tier2 decision`) |
 | 3 block | blocked, recorded | unchanged (`tier3 decision`) |
 
+With the outcome hook wired (the plugin does it), each recorded call also gets an entry that says how it ended; see [outcome-log.md](outcome-log.md). The [loop brake](outcome-log.md#loop-brake) works the same in both modes.
+
 Tier 0 is the denominator: without it a log cannot say "this many asks per 100 calls". Observe mode is on only for `AOM_MODE=observe` (case and spaces ignored) together with a non-empty `AUDIT_LOG`; any other value, or no log, leaves everything as it was.
 
 A tier-0 record is best effort: it waits at most 2 seconds for the log lock, and if it cannot be written (a damaged chain, a full disk, a held lock, text the log cannot hold) it is dropped, the call runs, and nothing is buffered. Tiers 1 to 3 behave exactly as before: a tier-1 record that cannot be written is buffered, a tier-2 or tier-3 record that cannot be written fails closed, and a damaged chain blocks them, as it does in enforce mode.

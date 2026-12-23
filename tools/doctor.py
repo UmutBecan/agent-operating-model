@@ -66,7 +66,8 @@ from collections import namedtuple
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 PASS, WARN, FAIL, SKIP = "PASS", "WARN", "FAIL", "SKIP"
-JUDGED_TOOLS = ["Bash", "PowerShell", "Write", "Edit", "MultiEdit", "NotebookEdit", "Read", "Grep", "mcp__server__tool"]
+JUDGED_TOOLS = ["Bash", "PowerShell", "Write", "Edit", "MultiEdit", "NotebookEdit", "Read", "Grep", "mcp__server__tool",
+                "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "RemoteTrigger", "SendMessage", "ListAgents", "PushNotification", "SendUserFile"]
 PLUGIN_KEY = "agent-operating-model@"
 INTERPRETERS = {"sh", "bash", "python", "python3", "py"}
 OURS = re.compile(r"(?:run_hook\.sh|pretooluse_tiers\.py)$")

@@ -1,15 +1,39 @@
 {
-  "description": "Agent Operating Model: judge every tool call against policy/command-tiers.json; allow, ask or block (exit code 2), failing closed on any error. onFailure \"block\" (Claude Code 2.1.295 or later) also blocks the call when the hook cannot start or is stopped by the host.",
+  "description": "Agent Operating Model: judge every tool call against policy/command-tiers.json; allow, ask or block (exit code 2), failing closed on any error. onFailure \"block\" (Claude Code 2.1.295 or later) also blocks the call when the hook cannot start or is stopped by the host. The two outcome entries record how a judged call ended (only with AUDIT_LOG set) and never block.",
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|Read|Grep|mcp__.*",
+        "matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|Read|Grep|CronCreate|CronDelete|CronList|ScheduleWakeup|RemoteTrigger|SendMessage|ListAgents|PushNotification|SendUserFile|mcp__.*",
         "hooks": [
           {
             "type": "command",
             "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run_hook.sh\"",
             "timeout": 30,
             "onFailure": "block"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|Read|Grep|CronCreate|CronDelete|CronList|ScheduleWakeup|RemoteTrigger|SendMessage|ListAgents|PushNotification|SendUserFile|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run_outcome.sh\"",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|Read|Grep|CronCreate|CronDelete|CronList|ScheduleWakeup|RemoteTrigger|SendMessage|ListAgents|PushNotification|SendUserFile|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run_outcome.sh\"",
+            "timeout": 15
           }
         ]
       }

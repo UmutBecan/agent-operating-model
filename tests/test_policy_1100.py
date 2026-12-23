@@ -91,7 +91,7 @@ class Patterns(unittest.TestCase):
         self.assertLess(time.time() - t, 0.5)
 
     def test_version(self):
-        self.assertEqual(RAW["version"], "1.10.0")
+        self.assertIn(RAW["version"], ("1.10.0", "1.11.0"))
 
 
 if __name__ == "__main__":

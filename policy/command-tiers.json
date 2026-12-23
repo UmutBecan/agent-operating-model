@@ -1,6 +1,6 @@
 {
   "schema": "command-tiers/1",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "description": "Command tiers for the PreToolUse hook. Review changes like code: every rule has an id and a rationale, and every rule needs a test or a corpus case. Defense in depth, not a security boundary. See policy/README.md.",
   "default_tier": 2,
   "rules": [
@@ -420,8 +420,8 @@
     {
       "id": "P-hook-files",
       "kind": "protected",
-      "pattern": "(^|/)\\.claude/hooks(/|$)|(^|/)hooks/(pretooluse_tiers\\.py|run_hook\\.sh|hooks\\.json)$|(^|/)\\.claude-plugin(/|$)|(^|/)\\.claude/plugins(/|$)",
-      "rationale": "The hook, its plugin launcher and wiring (hooks/run_hook.sh, hooks/hooks.json, .claude-plugin/), the installed plugin cache (~/.claude/plugins/) and a copied policy are the enforcement itself; replacing any of them disables every other rule."
+      "pattern": "(^|/)\\.claude/hooks(/|$)|(^|/)hooks/(pretooluse_tiers\\.py|run_hook\\.sh|outcome_log\\.py|run_outcome\\.sh|hooks\\.json)$|(^|/)\\.claude-plugin(/|$)|(^|/)\\.claude/plugins(/|$)",
+      "rationale": "The hook, its plugin launcher and wiring (hooks/run_hook.sh, hooks/hooks.json, .claude-plugin/), the outcome hook the loop brake depends on, the installed plugin cache (~/.claude/plugins/) and a copied policy are the enforcement itself; replacing any of them disables every other rule."
     },
     {
       "id": "P-mcp-config",
@@ -922,6 +922,40 @@
       "file_paths",
       "sources",
       "targets"
+    ]
+  },
+  "tools": {
+    "rules": [
+      {
+        "id": "X-read-only",
+        "tier": 0,
+        "pattern": "^(?:CronList|ListAgents|RemoteTrigger (?:list|get|list_runs|get_run_log))$",
+        "rationale": "List the session's scheduled prompts, the agents that can be messaged, and cloud tasks with their runs. The text matched is the tool name, plus the input's action when it has one."
+      },
+      {
+        "id": "X-schedule",
+        "tier": 2,
+        "pattern": "^(?:CronCreate|CronDelete|ScheduleWakeup)\\b",
+        "rationale": "A scheduled prompt runs later, when nobody may be watching; deleting one cancels work a person set up; a wakeup continues a self-paced loop."
+      },
+      {
+        "id": "X-remote-trigger",
+        "tier": 2,
+        "pattern": "^RemoteTrigger\\b(?! (?:list|get|list_runs|get_run_log)$)",
+        "rationale": "Creates, changes or runs a cloud task, which works outside this session and its hooks. A missing or unknown action asks too."
+      },
+      {
+        "id": "X-send-message",
+        "tier": 2,
+        "pattern": "^SendMessage\\b",
+        "rationale": "A message starts work in another agent or session, which then acts under its own permissions. The tool serves teammates and resumed subagents and also the user's other sessions, and this rule cannot tell them apart. Lower only this tier (to 1 or 0) if your own subagents talk often."
+      },
+      {
+        "id": "X-notify",
+        "tier": 2,
+        "pattern": "^(?:PushNotification|SendUserFile)\\b",
+        "rationale": "Sends text or a file out of the session: a desktop or phone notification, or a file delivered to the user's Claude app."
+      }
     ]
   }
 }

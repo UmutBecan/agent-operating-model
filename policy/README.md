@@ -12,6 +12,7 @@ This is defense in depth on top of Claude Code's own permission rules. It is not
 | `rules[]` | `id` (`T<tier>-<name>`), `tier` 0-3, `pattern` (regular expression, case-insensitive), `rationale`. Matched against each normalized command segment; the most restrictive tier wins; no match means `default_tier` (2, ask). Tier-3 patterns are also matched against the raw text. |
 | `path_rules[]` | `id`, `kind` (`protected` = ask, `blocked` = block), `pattern`, `rationale`, and optionally `read: true` (blocked rules only) to also block Read, Grep, NotebookRead and read-only MCP tools on that path. `Grep` over a directory asks when a file it would search (after its `glob` and `type` filters) matches such a rule. Applied to Write/Edit/NotebookEdit targets, shell redirect targets (`>`, `>>`, `>&file`, ...) and the arguments of file-changing commands (`cp`, `mv`, `tee`, `sed -i`, `dd of=`, `Copy-Item`, ...). Paths are normalised first (`/` separators, `//`, `/./` and `..` folded, trailing dots and spaces and NTFS stream suffixes removed); a path through a symlink is also judged by its target. Patterns are matched case-insensitively. |
 | `mcp` | Optional. `default_tier` for MCP tools (2 if absent), `rules[]` (`id`, `tier`, `pattern` on the tool name, `rationale`; most restrictive tier wins) and `path_keys[]`, the input keys whose string values (or lists of strings) are checked against the path rules. A tier-0 MCP tool is checked against the read rules only. |
+| `tools` | Optional. `rules[]` (`id`, `tier`, `pattern`, `rationale`) for other Claude Code tools. The pattern is matched on the tool name, plus a space and the input's `action` when it has one (`RemoteTrigger list`; an action that is not a plain word is written `?`); the most restrictive tier wins. A tool that no rule names is not judged, and a policy without this section judges none of them, as before 1.11.0. A name you add here must also be in the hook's matcher. |
 | `checks[]` | Tier and rationale for each check the hook code performs (recursive delete flags, force push to a protected branch, shells it cannot inspect, `eval`, `find -delete`, unresolved command names, ...). The set of ids is fixed by the hook; a policy that omits one is rejected. |
 | `structure` | Data the checks need: shell names, wrapper commands such as `sudo` and `nohup` (with their options), protected branches, git global options. |
 
@@ -40,7 +41,19 @@ This is defense in depth on top of Claude Code's own permission rules. It is not
 - It reads command text. It cannot see what an allowed program does internally (`make`, `npm run build`, a script in the repository).
 - Aliases, shell functions defined in earlier calls, and files sourced from the environment are outside what one command line shows.
 - Variable resolution is linear and literal: it does not follow branches, loops, `read`, or arithmetic.
-- Paths: relative paths are resolved from the payload's `cwd` and from `cd` inside the command; globs are expanded only against files that exist when the hook runs, so a file created later in the same command is not seen. A symlink created or swapped between the decision and the command running is not seen either. Archives and patches are judged by their contents only when the file can be read when the hook runs; from a pipe or stdin they ask. A file written by a program the hook allows (a build step, a script) is not seen at all. Tools other than Bash, PowerShell, Write/Edit/MultiEdit/NotebookEdit, Read/Grep/NotebookRead and MCP tools are not judged.
+- Paths: relative paths are resolved from the payload's `cwd` and from `cd` inside the command; globs are expanded only against files that exist when the hook runs, so a file created later in the same command is not seen. A symlink created or swapped between the decision and the command running is not seen either. Archives and patches are judged by their contents only when the file can be read when the hook runs; from a pipe or stdin they ask. A file written by a program the hook allows (a build step, a script) is not seen at all. Tools other than Bash, PowerShell, Write/Edit/MultiEdit/NotebookEdit, Read/Grep/NotebookRead, MCP tools and the tools the `tools` section names are not judged.
+
+## Changes in 1.11.0
+
+Rules added; nothing gets looser. New section `tools`, for Claude Code tools that act later, elsewhere or on someone else (names from the [tools reference](https://code.claude.com/docs/en/tools-reference), read 2026-12-23):
+
+- Ask: `X-schedule` (`CronCreate`, `CronDelete`, `ScheduleWakeup`), `X-remote-trigger` (`RemoteTrigger`), `X-send-message` (`SendMessage`), `X-notify` (`PushNotification`, `SendUserFile`).
+- Free: `X-read-only` (`CronList`, `ListAgents`, and `RemoteTrigger` with the action `list`, `get`, `list_runs` or `get_run_log`).
+- `P-hook-files` also covers `hooks/outcome_log.py` and `hooks/run_outcome.sh`.
+
+**If your own subagents talk to each other often**, `X-send-message` will ask often. Copy the policy, set the `tier` of that one rule to 1 (runs, recorded) or 0 (runs), and point `POLICY_FILE` at the copy; the other rules stay. Know what you give up: the same tool also reaches your other sessions, and the hook cannot tell the two apart, so the lower tier covers those messages too. `ScheduleWakeup` asks on every turn of a self-paced `/loop`; lower `X-schedule` or give the wakeup its own rule if you use it.
+
+Not covered: `CodeHost`, `ShareOnboardingGuide`, `Artifact`, `Workflow`, `Agent` and `McpEvents` also act beyond the session and are not in the matcher. To judge one, add a rule here and the name to the matcher.
 
 ## Changes in 1.10.0
 

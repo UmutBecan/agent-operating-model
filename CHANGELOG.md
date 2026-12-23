@@ -4,6 +4,18 @@ Format follows Keep a Changelog; versions follow Semantic Versioning. Dates are 
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-23
+
+### Added
+- **Policy 1.11.0**: a new optional `tools` section judges Claude Code tools that schedule work, start remote work or send messages. `CronCreate`, `CronDelete`, `ScheduleWakeup`, `RemoteTrigger`, `SendMessage`, `PushNotification` and `SendUserFile` ask; `CronList`, `ListAgents` and the read actions of `RemoteTrigger` are free. A policy without the section judges none of them, as before. `tools/lint_policy.py`, `tools/policy_diff.py` and `tools/doctor.py` know the section and the names.
+- **Outcome log** (`hooks/outcome_log.py` on `PostToolUse` and `PostToolUseFailure`, with `AUDIT_LOG`): an audit entry says how a recorded call ended, with the tool use id and no output, error text or command text. It never blocks. `tools/observe_report.py` counts the outcomes.
+- **Loop brake**: when the same call has failed the same way three times in a row in one session, the next identical call asks (`loop-brake`). Success or a different call resets it. It can only make a decision stricter, and an unreadable state file changes nothing. See [docs/outcome-log.md](docs/outcome-log.md) for the limits.
+
+### Changed (read before upgrading)
+- `SendMessage` asks, also between your own subagents. Lower the tier of `X-send-message` in your policy if that is too often; it then also covers messages to your other sessions ([policy/README.md](policy/README.md)). `ScheduleWakeup` asks on every turn of a self-paced `/loop`.
+- If you registered the hook in your own settings, copy the new matcher from `hooks/hooks.json` and add the two outcome entries; the doctor warns about a matcher that leaves the new tools out.
+- A decision entry ends with ` id:<tool use id>` when the payload has one. A parser of the `action` text that expects the line to end after the rule ids needs a change.
+
 ## [0.15.0] - 2026-12-23
 
 ### Changed (policy 1.10.0, loosening: read before upgrading)
