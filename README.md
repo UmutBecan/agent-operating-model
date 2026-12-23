@@ -16,7 +16,7 @@ cp -r agent-operating-model/templates/* /path/to/your/project/
 python3 agent-operating-model/scripts/decision_age.py agent-operating-model/templates/decision-register.md
 ```
 
-Output of the last command (the bundled example register):
+Example output of the last command (the bundled example register; the ages depend on the day you run it):
 
 ```text
 D1        8 days  OPEN     Example: apply the schema change to production?
@@ -67,16 +67,12 @@ In a real session on Windows 11 (Claude Code 2.1.316, plugin loaded with `--plug
 
 ## How the pieces fit
 
-```mermaid
-flowchart LR
-  OWNER[You] --> COORD[Coordinator role]
-  COORD --> WORK[Specialist roles]
-  WORK -->|command| HOOK[PreToolUse hook: allow / ask / block]
-  HOOK --> RUN[Command runs]
-  WORK --> EVID[Evidence in the report]
-  COORD --> REG[Decision register: open items with age]
-  REG --> OWNER
-```
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/how-it-fits-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="docs/assets/how-it-fits-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/how-it-fits-dark.svg">
+  <img alt="You give a goal to the coordinator role. It gives tasks to specialist roles and gets evidence back. It records open decisions with their age in the decision register, which shows what waits for you. Each command of a specialist passes the guard hook first. The hook reads the policy file and picks a tier: tier 0 and tier 1 run; tier 2 asks you; tier 3 and any error inside the hook are blocked." src="docs/assets/how-it-fits-light.svg" width="880">
+</picture>
 
 ## What is inside
 
@@ -148,4 +144,4 @@ Failures you have hit, stack variants and hook tests are welcome. See [CONTRIBUT
 ## License
 
 Documents: [CC BY 4.0](LICENSE). **Attribution is required**, see [ATTRIBUTION.md](ATTRIBUTION.md) for the wording.
-Software and example configuration (`scripts/`, `hooks/`, `policy/`, `tools/`, `tests/`, `adapters/`, `examples/`): [MIT](LICENSE-CODE).
+Software and configuration (`scripts/`, `hooks/`, `policy/`, `tools/`, `tests/`, `adapters/`, `examples/`, `.claude-plugin/`, `.github/workflows/`): [MIT](LICENSE-CODE). Markdown files in these folders are documents.
