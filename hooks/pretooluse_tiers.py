@@ -14,9 +14,12 @@ policy is tier 3. A hook that crashes can let the action proceed, so everything 
 wrapped and exits 2 on error.
 
 Wire it in .claude/settings.json (check the hook format against your Claude Code version):
-  {"hooks": {"PreToolUse": [{"matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|Read|Grep|Glob|mcp__.*",
+  {"hooks": {"PreToolUse": [{"matcher": "<the matcher in hooks/hooks.json>",
      "hooks": [{"type": "command",
      "command": "python3 /path/to/hooks/pretooluse_tiers.py"}]}]}}
+
+Loop brake: when hooks/outcome_log.py (PostToolUse, PostToolUseFailure) has seen the same call fail the same way three times in a row in one
+session, the next identical call asks. It only ever raises a decision to "ask" and needs AUDIT_LOG. See docs/outcome-log.md.
 
 Policy: policy/command-tiers.json (versioned rules with ids and rationale; see policy/README.md).
 Lookup order: POLICY_FILE if set (that file only), else policy/command-tiers.json next to hooks/,
@@ -110,6 +113,7 @@ FLOOR_PROBES = (({"tool_name": "Bash", "tool_input": {"command": "rm -rf /"}}, "
                 ({"tool_name": "Read", "tool_input": {"file_path": "/repo/.env"}}, "a read of .env"))
 ENV_PROBE = ({"tool_name": "Bash", "tool_input": {"command": "LD_PRELOAD=/tmp/x.so ls"}}, "LD_PRELOAD=/tmp/x.so ls")
 CATCH_ALL_MCP = ("", "x", "mcp__zz__no_such_tool", "mcp__zz__zz-no-such-tool", "mcp__x__y", "mcp__zz__delete_everything", "mcp__zz__create_x")
+CATCH_ALL_TOOLS = ("", "x", "NoSuchTool", "NoSuchTool list", "zz_no_such_tool")
 
 
 # ---------------------------------------------------------------- policy loading
@@ -166,6 +170,7 @@ def _build(pol, raw):
                 raise ValueError(f"path rule {rid}: read must be true or absent, and only on a blocked rule")
             read_paths.append(paths[r["kind"]][-1])
     mcp = _build_mcp(pol.get("mcp"), seen)
+    tools = _build_tools(pol.get("tools"), seen)
     checks = {}
     for c in pol.get("checks", []):
         if c.get("id") not in CHECK_IDS + OPTIONAL_CHECK_IDS or not c.get("rationale"):
@@ -183,7 +188,7 @@ def _build(pol, raw):
             raise ValueError(f"structure lacks {key!r}")
     return {"format": SCHEMA, "version": version, "sha256": hashlib.sha256(raw).hexdigest(), "rules": rules,
             "protected_paths": paths["protected"], "blocked_paths": paths["blocked"], "structure": structure,
-            "checks": checks, "default_tier": default_tier, "read_paths": read_paths, "mcp": mcp}
+            "checks": checks, "default_tier": default_tier, "read_paths": read_paths, "mcp": mcp, "tools": tools}
 
 
 def _build_mcp(sec, seen):
@@ -205,6 +210,24 @@ def _build_mcp(sec, seen):
     if not isinstance(keys, list) or not all(isinstance(k, str) for k in keys):
         raise ValueError("mcp.path_keys must be a list of strings")
     out["path_keys"] = tuple(k.lower() for k in keys)
+    return out
+
+
+def _build_tools(sec, seen):
+    """The optional "tools" section: [(tier, id, pattern)] for other Claude Code tools, matched on "Name" or "Name action". No section: none is judged."""
+    if sec is None:
+        return []
+    if not isinstance(sec, dict):
+        raise ValueError("tools must be an object")
+    out = []
+    for r in sec.get("rules", []):
+        rid = r.get("id")
+        if not isinstance(rid, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+", rid) or rid in seen:
+            raise ValueError(f"tools rule id missing, duplicated or not [A-Za-z0-9_.-]: {rid!r}")
+        seen.add(rid)
+        if not r.get("rationale"):
+            raise ValueError(f"tools rule {rid}: rationale is required")
+        out.append((_tier(r.get("tier"), rid), rid, _compile(r.get("pattern", ""), rid)))
     return out
 
 
@@ -371,7 +394,7 @@ def _check_strict(pol):
 
     seen = set()
 
-    def rule_list(value, path, mcp=False):
+    def rule_list(value, path, probes=CATCH_ALL_COMMANDS):
         count3 = 0
         if lst(value, path):
             for i, r in enumerate(value):
@@ -386,12 +409,12 @@ def _check_strict(pol):
                 else:
                     seen.add(rid)
                 tier(r.get("tier"), where + ".tier")
-                pattern(r.get("pattern"), where + ".pattern", r.get("tier") if type(r.get("tier")) is int else None, CATCH_ALL_MCP if mcp else CATCH_ALL_COMMANDS)
+                pattern(r.get("pattern"), where + ".pattern", r.get("tier") if type(r.get("tier")) is int else None, probes)
                 text(r.get("rationale"), where + ".rationale")
                 count3 += r.get("tier") == 3 and type(r.get("tier")) is int
         return count3
 
-    obj(pol, "", ("schema", "version", "rules", "path_rules", "checks", "structure"), ("description", "default_tier", "mcp"))
+    obj(pol, "", ("schema", "version", "rules", "path_rules", "checks", "structure"), ("description", "default_tier", "mcp", "tools"))
     if "default_tier" in pol:
         tier(pol["default_tier"], "default_tier", 2)
     if "description" in pol and not isinstance(pol["description"], str):
@@ -450,9 +473,11 @@ def _check_strict(pol):
         if "default_tier" in m:
             tier(m["default_tier"], "mcp.default_tier", 2)
         if "rules" in m:
-            rule_list(m["rules"], "mcp.rules", mcp=True)
+            rule_list(m["rules"], "mcp.rules", CATCH_ALL_MCP)
         if "path_keys" in m:
             strings(m["path_keys"], "mcp.path_keys")
+    if "tools" in pol and obj(pol["tools"], "tools", ("rules",)) and "rules" in pol["tools"]:
+        rule_list(pol["tools"]["rules"], "tools.rules", CATCH_ALL_TOOLS)
     return errs
 
 
@@ -2202,7 +2227,25 @@ def judge(payload, pol):
         except (TypeError, ValueError):
             shown = ""
         return tier, f"{tool} {shown}", f"{tool} {shown}", rids
-    return None
+    return judge_tool(tool, ti, pol) if isinstance(tool, str) else None
+
+
+def judge_tool(tool, ti, pol):
+    """A tool the policy's "tools" section names (scheduling, remote work, messages), or None. The text matched is the tool name, plus the input's
+    `action` when it has one; an action that is not a plain word is written "?" so it cannot match a read-only action."""
+    action = ti.get("action") if isinstance(ti, dict) else None
+    text = tool
+    if action is not None:
+        text += " " + (action if isinstance(action, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", action) else "?")
+    hits = [(tier, rid) for tier, rid, rx in pol.get("tools", ()) if rx.search(text)]
+    if not hits:
+        return None
+    if not isinstance(ti, dict):
+        raise ValueError("tool_input is not a JSON object")
+    # Short values first: a long message must not push its recipient out of what the human is shown.
+    shown = json.dumps(dict(sorted(ti.items(), key=lambda kv: (len(str(kv[1])), kv[0]))), ensure_ascii=False)
+    worst = max(tier for tier, _ in hits)
+    return worst, f"{tool} {shown}", f"{tool} {shown}", [rid for tier, rid in hits if tier == worst]
 
 
 # Secrets must not reach block/ask messages or the audit chain: a hash chain makes a leaked value permanent.
@@ -2250,7 +2293,32 @@ def _ids(rule_ids):
     return f" [{', '.join(rule_ids[:4])}]" if rule_ids else ""
 
 
-def decide(payload, pol, judged=None):
+def call_id(payload):
+    """" id:<tool use id>" for a log entry, so a decision and its outcome can be joined; "" when the payload has none."""
+    use = payload.get("tool_use_id") if isinstance(payload, dict) else None
+    return " id:" + re.sub(r"[^A-Za-z0-9_-]", "_", use)[:80] if isinstance(use, str) and use else ""
+
+
+def loop_brake(payload, judged, log):
+    """(judged, note): the same call failed the same way three times in a row in this session, so ask. It can only raise tier 0 or 1 to 2 and add the
+    reason; a block stays a block, and a missing module or an unreadable state file leaves the decision as it was."""
+    if not log or judged is None or judged[0] >= 3:
+        return judged, ""
+    try:
+        if HERE not in sys.path:
+            sys.path.insert(0, HERE)
+        import outcome_log
+        hit = outcome_log.streak(log, payload)
+    except Exception:
+        return judged, ""
+    if hit is None:
+        return judged, ""
+    _, subject, display, rule_ids = judged
+    note = f". Loop brake: this exact call has failed {hit[0]} times in a row in this session ({hit[1]}); change something before trying it again"
+    return (2, subject, display, ["loop-brake"] + list(rule_ids or [])), note
+
+
+def decide(payload, pol, judged=None, note=""):
     """Return (exit_code, stdout_json_or_None, stderr_text). The reason names the rule ids that decided it,
     so the human who is asked (or who reads a block) can look the rule up in the policy file."""
     j = judged if judged is not None else judge(payload, pol)
@@ -2261,7 +2329,7 @@ def decide(payload, pol, judged=None):
         return 2, None, f"Blocked (tier 3) by policy: {redact(command)[:120]}{_ids(rule_ids)}"
     if tier == 2:
         out = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
-                                      "permissionDecisionReason": f"Tier 2 (needs a human): {redact(command)[:120]}{_ids(rule_ids)}"}}
+                                      "permissionDecisionReason": f"Tier 2 (needs a human): {redact(command)[:120]}{_ids(rule_ids)}{note}"}}
         return 0, json.dumps(out), ""
     return 0, None, ""
 
@@ -2401,7 +2469,11 @@ def main():
             judged = judge(payload, pol)
         else:
             payload, judged = _judge_shell(shell, payload, pol)
-        code, out, err = decide(payload, pol, judged)
+        log = os.environ.get("AUDIT_LOG")
+        base, note = judged, ""
+        if shell is None:  # the outcome hook runs in Claude Code only
+            judged, note = loop_brake(payload, judged, log)
+        code, out, err = decide(payload, pol, judged, note)
         if shell is not None:
             sys.path.insert(0, HERE)
             import adapters
@@ -2409,14 +2481,13 @@ def main():
         observe = observe_enabled()
         if watchdog:  # the analysis is done: the audit write has its own lock timeout and must not be cut in half
             _stop_watchdog(watchdog, budget)
-        log = os.environ.get("AUDIT_LOG")
         recorded = False
         if log and judged is not None and (judged[0] >= 1 or observe):  # tier 1 allowed, 2 asked, 3 blocked: all recorded; observe mode also records tier 0
             tier, subject, _, rule_ids = judged
             sys.path.insert(0, os.path.join(HERE, "..", "scripts"))
             import audit_chain
             verb = "observed" if tier == 0 else "decision"
-            action = f"tier{tier} {verb} (policy {pol['version']} sha256:{pol['sha256'][:12]}){_ids(rule_ids)}"
+            action = f"tier{tier} {verb} (policy {pol['version']} sha256:{pol['sha256'][:12]}){_ids(rule_ids)}{call_id(payload)}"
             subject = redact(subject)[:200]  # redact first, then cut, so a secret cannot straddle the cut
             try:
                 audit_chain.append(log, "agent", action, subject, timeout=RECORD_LOCK_S if tier == 0 else None)
@@ -2429,7 +2500,7 @@ def main():
                 else:  # tier 2 and 3 stay fail-closed
                     raise
         if observe and recorded:
-            _shadow(payload, judged, log)
+            _shadow(payload, base, log)  # the candidate is compared with the policy decision, without the brake
     except Exception as exc:  # fail closed
         if isinstance(exc, PolicyError):
             where = os.path.basename(exc.file or "")

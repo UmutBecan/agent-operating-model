@@ -20,12 +20,36 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|Read|Grep|mcp__.*",
+        "matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|Read|Grep|CronCreate|CronDelete|CronList|ScheduleWakeup|RemoteTrigger|SendMessage|ListAgents|PushNotification|SendUserFile|CodeHost|ShareOnboardingGuide|Artifact|mcp__.*",
         "hooks": [
           {
             "type": "command",
             "command": "python3 \"$CLAUDE_PROJECT_DIR/../../hooks/pretooluse_tiers.py\"",
             "onFailure": "block"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|Read|Grep|CronCreate|CronDelete|CronList|ScheduleWakeup|RemoteTrigger|SendMessage|ListAgents|PushNotification|SendUserFile|CodeHost|ShareOnboardingGuide|Artifact|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/../../hooks/outcome_log.py\"",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|Read|Grep|CronCreate|CronDelete|CronList|ScheduleWakeup|RemoteTrigger|SendMessage|ListAgents|PushNotification|SendUserFile|CodeHost|ShareOnboardingGuide|Artifact|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/../../hooks/outcome_log.py\"",
+            "timeout": 15
           }
         ]
       }

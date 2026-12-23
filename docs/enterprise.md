@@ -63,7 +63,7 @@ Paths in deny rules: `./path` (or a bare `path`) is relative to the current dire
 
 ## Audit and evidence
 
-- Set `AUDIT_LOG` to record every tier-1 decision in a hash-chained log (`scripts/audit_chain.py`; tiers 2 and 3 are recorded too, and [observe mode](observe-mode.md) adds tier 0). The plugin's `hooks.json` sets no environment, so set it for the Claude Code process: the `env` block of managed settings (`"env": {"AUDIT_LOG": "/var/log/claude/audit.jsonl"}`), or the user's shell profile. Put the file where the agent's own user cannot rewrite it.
+- Set `AUDIT_LOG` to record every tier-1 decision in a hash-chained log (`scripts/audit_chain.py`; tiers 2 and 3 are recorded too, and [observe mode](observe-mode.md) adds tier 0). It also turns on the [outcome log and loop brake](outcome-log.md). The plugin's `hooks.json` sets no environment, so set it for the Claude Code process: the `env` block of managed settings (`"env": {"AUDIT_LOG": "/var/log/claude/audit.jsonl"}`), or the user's shell profile. Put the file where the agent's own user cannot rewrite it.
 - Run `python3 scripts/audit_chain.py head LOG` on a schedule and store the anchor where the agent cannot write (a ticket, a SIEM, a write-once bucket). `verify LOG --anchor N:HASH` then detects a rewritten log.
 - Keep the policy version visible: every block and ask message names the rule ids, and audit entries carry the first 12 hex digits of the policy file's SHA-256.
 

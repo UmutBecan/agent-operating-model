@@ -61,7 +61,8 @@ def warnings_for(raw, file):
         return out
 
     seen_text, tiers = {}, set()
-    for where, rules in (("rules", raw.get("rules", [])), ("mcp.rules", (raw.get("mcp") or {}).get("rules", []))):
+    for where, rules in (("rules", raw.get("rules", [])), ("mcp.rules", (raw.get("mcp") or {}).get("rules", [])),
+                         ("tools.rules", (raw.get("tools") or {}).get("rules", []))):
         for i, r in enumerate(rules):
             path, pat = f"{where}[{i}]", r.get("pattern", "")
             if where == "rules":

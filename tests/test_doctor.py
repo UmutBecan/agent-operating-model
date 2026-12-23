@@ -115,6 +115,14 @@ class Pure(unittest.TestCase):
         self.assertFalse(m("mcp__memory", "mcp__memory__get"), "an exact name 'mcp__memory' matches no MCP tool")
         self.assertFalse(m("(", "Bash"), "a broken regex matches nothing")
 
+    def test_a_long_list_of_names_is_evaluated_but_no_other_long_pattern(self):
+        names = "|".join(f"Tool{i}" for i in range(60))
+        self.assertIsNone(doctor.matcher_problem(names + "|mcp__.*"))
+        self.assertTrue(doctor.matcher_matches(names + "|mcp__.*", "mcp__server__tool"))
+        self.assertFalse(doctor.matcher_matches(names + "|mcp__.*", "Bash"))
+        for tail in ("|.*.*z", "|(a)", "|a.*.*b", "|a+", "|[a]"):
+            self.assertIn("200", doctor.matcher_problem(names + tail) or "", tail)
+
     def test_a_matcher_that_cannot_be_evaluated_is_named_not_run(self):
         p = doctor.matcher_problem
         self.assertIsNone(p(None))

@@ -6,7 +6,7 @@
     python tools/policy_diff.py --base-policy old.json --head-policy new.json     # two files, no git
 
 Two checks:
-  static    a rule, path rule or check of the base is gone, its tier went down, a path rule moved from block to ask,
+  static    a rule, tool rule, path rule or check of the base is gone, its tier went down, a path rule moved from block to ask,
             or `default_tier` went down. A changed regex is reported as a note only: whether it loosens the rule is
             decided by the dynamic check.
   dynamic   every command of the corpus is classified under the base policy and the head policy with the head's hook
@@ -45,8 +45,8 @@ def static_diff(base, head):
     bad, notes = [], []
     if head.get("default_tier", 2) < base.get("default_tier", 2):
         bad.append(("default_tier", "default-lowered", f"{base.get('default_tier')} -> {head.get('default_tier')}"))
-    for section in ("rules", "checks"):
-        b, h = _by_id(base.get(section, [])), _by_id(head.get(section, []))
+    for section in ("rules", "checks", "tools"):
+        b, h = (_by_id((p.get("tools") or {}).get("rules", []) if section == "tools" else p.get(section, [])) for p in (base, head))
         for rid, rule in sorted(b.items()):
             new = h.get(rid)
             if new is None:
