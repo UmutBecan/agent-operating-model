@@ -51,7 +51,7 @@ Cost: a broken hook now stops all judged work, including the agent's own edits, 
 - The corpus in `tests/corpus/bypass_cases.jsonl` shows the evasion forms someone thought of. Passing it is not a proof of security.
 - The hook cannot see what a script it allows does internally.
 - It is not a sandbox. Use OS permissions, a non-admin account and branch protection as well.
-- Hook configuration formats change between Claude Code versions; check the current documentation. Matcher to use for the extended hook: `Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|Read|Grep|CronCreate|CronDelete|CronList|ScheduleWakeup|RemoteTrigger|SendMessage|ListAgents|PushNotification|SendUserFile|mcp__.*` (verify the tool names in your version).
+- Hook configuration formats change between Claude Code versions; check the current documentation. Matcher to use for the extended hook: `Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|Read|Grep|CronCreate|CronDelete|CronList|ScheduleWakeup|RemoteTrigger|SendMessage|ListAgents|PushNotification|SendUserFile|CodeHost|ShareOnboardingGuide|Artifact|mcp__.*` (verify the tool names in your version).
 
 ## Recovering a damaged audit log
 

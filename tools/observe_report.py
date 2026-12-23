@@ -37,7 +37,7 @@ import explain  # noqa: E402
 import pretooluse_tiers as hook  # noqa: E402
 
 ACTION = re.compile(r"^tier([0-3]) (decision|observed) \(policy (\S+) sha256:([0-9a-f]+)\)(?: \[(.*)\])?(?: id:\S+)?$")
-OUTCOME = re.compile(r"^outcome (ok|failed|interrupted|unclear)(?: \((exit -?\d+|error)\))? tool:(\S+)(?: id:\S+)?$")
+OUTCOME = re.compile(r"^outcome (ok|failed|interrupted|started|unclear)(?: \((exit -?\d+|error)\))? tool:(\S+)(?: id:\S+)?$")
 SHADOW = re.compile(r"^shadow tier([0-3])->tier([0-3]) \(policy (\S+) sha256:([0-9a-f]+)\)(?: \[(.*)\])?$")
 SHADOW_ERROR = re.compile(r"^shadow error \((\w+)\)$")
 ENV_PREFIX = re.compile(r"^[A-Za-z_]\w*=\S*$")
@@ -100,7 +100,7 @@ def parse_entries(path, since=None):
 
 
 def count_outcomes(path, since=None):
-    """How the recorded calls ended: {"ok": n, "failed": n, "interrupted": n, "unclear": n}, only what occurs."""
+    """How the recorded calls ended: {"ok": n, "failed": n, "interrupted": n, "started": n, "unclear": n}, only what occurs."""
     counts = collections.Counter()
     with open(path, encoding="utf-8") as f:
         for e in (json.loads(line) for line in f if line.strip()):

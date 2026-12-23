@@ -929,8 +929,8 @@
       {
         "id": "X-read-only",
         "tier": 0,
-        "pattern": "^(?:CronList|ListAgents|RemoteTrigger (?:list|get|list_runs|get_run_log))$",
-        "rationale": "List the session's scheduled prompts, the agents that can be messaged, and cloud tasks with their runs. The text matched is the tool name, plus the input's action when it has one."
+        "pattern": "^(?:CronList|ListAgents|RemoteTrigger (?:list|get|list_runs|get_run_log)|Artifact list)$",
+        "rationale": "List the session's scheduled prompts, the agents that can be messaged, cloud tasks with their runs, and published artifacts. The text matched is the tool name, plus the input's action when it has one."
       },
       {
         "id": "X-schedule",
@@ -955,6 +955,18 @@
         "tier": 2,
         "pattern": "^(?:PushNotification|SendUserFile)\\b",
         "rationale": "Sends text or a file out of the session: a desktop or phone notification, or a file delivered to the user's Claude app."
+      },
+      {
+        "id": "X-code-host",
+        "tier": 2,
+        "pattern": "^CodeHost\\b",
+        "rationale": "Posts a comment, resolves a thread or re-runs a failed check on GitLab, Bitbucket or Azure DevOps under the user's name. No read-only action is documented, so every call asks."
+      },
+      {
+        "id": "X-publish",
+        "tier": 2,
+        "pattern": "^(?:ShareOnboardingGuide\\b|Artifact\\b(?! list$))",
+        "rationale": "Uploads a file to claude.ai: an onboarding guide with a share link, or an artifact page. An Artifact call without an action publishes; a missing or unknown action asks."
       }
     ]
   }

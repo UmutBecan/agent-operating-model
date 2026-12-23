@@ -17,6 +17,7 @@ outcome failed (exit 128) tool:Bash id:toolu_01ABC                      evidence
 | `failed (exit N)` | the error text starts with the line `Exit code N` (Bash, PowerShell) |
 | `failed (error)` | any other failure; the error text is never stored |
 | `interrupted` | `PostToolUseFailure` with `is_interrupt: true` |
+| `started` | `PostToolUse` of a Bash or PowerShell command that runs in the background: `run_in_background: true`, or moved there at its timeout (`backgroundTaskId` in the result). The call returned, the command had not ended; how it ends is not recorded |
 | `unclear` | `PostToolUse` of an MCP tool that answered with plain text. Hooks in managed settings also see some failed calls on this event, as text, so the event alone does not say which it was |
 
 It holds no command output, no error text and no command text (the decision entry has the redacted command). It covers the calls whose decision is recorded: tiers 1 to 3, tier 0 in [observe mode](observe-mode.md) only, plus a call the brake had stopped. `tools/observe_report.py` counts the outcomes.
@@ -29,7 +30,7 @@ When the same call has failed the same way three times in a row in one session, 
 
 - **Same call:** same tool and same input. The `description` of a shell call is ignored.
 - **Same way:** same exit code, or, for tools without one, any error (the error text is not a stable format, so it is not compared).
-- **Reset:** a success of that call, a different failure (counts from one), or the outcome of any other judged call.
+- **Reset:** a success of that call, a different failure (counts from one), or the outcome of any other judged call. A background start or an interrupt of the same call neither counts nor resets.
 - **Session:** `session_id` plus `agent_id`, so parallel subagents do not reset each other.
 - **Only stricter:** the brake raises tier 0 or 1 to ask. A block stays a block, and an ask stays an ask with the reason added. A missing, damaged, oversized or unreadable state file leaves the policy's decision as it was.
 
@@ -41,8 +42,9 @@ In a session with nobody to answer (non-interactive mode), Claude Code decides w
 
 - It is a brake for an agent that is stuck, not a control against one that wants around it: running any other judged call in between, or changing one character, starts a new count, and the state file is an ordinary file that the agent's own user can delete.
 - A call that was denied or rejected before it started fires neither event, so it is not counted.
+- **A command that fails in the background is not counted.** The hook sees the start only, so a command that keeps failing there never brakes; a call that could not be started at all does count. If background tasks are turned off in Claude Code, a call with `run_in_background: true` may run to its end and is still recorded as `started`.
 - Tools outside the matcher (`WebFetch`, `Glob`) neither count nor reset. A shell command of the Monitor tool is judged before it runs, but a `Bash` matcher does not see its outcome.
 - If another hook rewrites a call's input, the input before and after the call may differ, and the brake may then not recognise it.
 - Other agent shells ([adapters](adapters.md)) have no outcome hook here, so no brake.
-- Event names and fields were read from the [hooks reference](https://code.claude.com/docs/en/hooks) on 2026-12-23. The tests feed the hook payloads in that format; no test runs Claude Code itself.
+- Event names and fields were read from the [hooks reference](https://code.claude.com/docs/en/hooks) on 2026-12-23, and `backgroundTaskId` from the Bash output type in the [Agent SDK reference](https://code.claude.com/docs/en/agent-sdk/typescript). The PowerShell output type is not documented there; the same field is assumed. The tests feed the hook payloads in that format; no test runs Claude Code itself.
 - Each judged call starts a second short Python process after it runs.

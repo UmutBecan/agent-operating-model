@@ -20,7 +20,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|Read|Grep|CronCreate|CronDelete|CronList|ScheduleWakeup|RemoteTrigger|SendMessage|ListAgents|PushNotification|SendUserFile|mcp__.*",
+        "matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|Read|Grep|CronCreate|CronDelete|CronList|ScheduleWakeup|RemoteTrigger|SendMessage|ListAgents|PushNotification|SendUserFile|CodeHost|ShareOnboardingGuide|Artifact|mcp__.*",
         "hooks": [
           {
             "type": "command",
@@ -32,7 +32,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|Read|Grep|CronCreate|CronDelete|CronList|ScheduleWakeup|RemoteTrigger|SendMessage|ListAgents|PushNotification|SendUserFile|mcp__.*",
+        "matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|Read|Grep|CronCreate|CronDelete|CronList|ScheduleWakeup|RemoteTrigger|SendMessage|ListAgents|PushNotification|SendUserFile|CodeHost|ShareOnboardingGuide|Artifact|mcp__.*",
         "hooks": [
           {
             "type": "command",
@@ -44,7 +44,7 @@
     ],
     "PostToolUseFailure": [
       {
-        "matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|Read|Grep|CronCreate|CronDelete|CronList|ScheduleWakeup|RemoteTrigger|SendMessage|ListAgents|PushNotification|SendUserFile|mcp__.*",
+        "matcher": "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit|Read|Grep|CronCreate|CronDelete|CronList|ScheduleWakeup|RemoteTrigger|SendMessage|ListAgents|PushNotification|SendUserFile|CodeHost|ShareOnboardingGuide|Artifact|mcp__.*",
         "hooks": [
           {
             "type": "command",

@@ -21,7 +21,7 @@ POLICY = os.path.join(ROOT, "policy", "command-tiers.json")
 with open(POLICY, encoding="utf-8") as f:
     RAW = json.load(f)
 POL = h.load_policy(POLICY)
-ASK = ("CronCreate", "CronDelete", "ScheduleWakeup", "RemoteTrigger", "SendMessage", "PushNotification", "SendUserFile")
+ASK = ("CronCreate", "CronDelete", "ScheduleWakeup", "RemoteTrigger", "SendMessage", "PushNotification", "SendUserFile", "CodeHost", "ShareOnboardingGuide", "Artifact")
 FREE = ("CronList", "ListAgents")
 
 
@@ -62,6 +62,16 @@ class Defaults(unittest.TestCase):
         for ti in ({"action": "create"}, {"action": "update"}, {"action": "run"}, {"action": "create_webhook_trigger"}, {"action": "brand_new"}, {},
                    {"action": None}, {"action": ["list"]}, {"action": "list\n"}, {"action": "list run"}, {"action": "list; run"}, {"action": ""}):
             self.assertEqual(judge("RemoteTrigger", ti)[0], 2, ti)
+
+    def test_artifact_is_free_only_for_its_list_action(self):
+        self.assertEqual(judge("Artifact", {"action": "list"})[0], 0)
+        for ti in ({"file_path": "a.html"}, {"action": "publish"}, {"action": "brand_new"}, {"action": None}, {"action": ["list"]}, {"action": "list\n"}):
+            self.assertEqual(judge("Artifact", ti)[0], 2, ti)
+
+    def test_acting_under_the_users_name_and_publishing_have_their_own_rules(self):
+        self.assertEqual(judge("CodeHost", {"action": "list"})[3], ["X-code-host"])
+        self.assertEqual(judge("ShareOnboardingGuide")[3], ["X-publish"])
+        self.assertEqual(judge("Artifact", {"action": "publish"})[3], ["X-publish"])
 
     def test_an_action_on_another_tool_cannot_make_it_free(self):
         self.assertEqual(judge("SendMessage", {"action": "list"})[0], 2)

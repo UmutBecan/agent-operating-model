@@ -5,8 +5,8 @@ It never blocks and never speaks: every path ends with exit code 0 and no output
 Without AUDIT_LOG it does nothing, so there is no outcome record and no loop brake.
 
 Two results, both next to the log the PreToolUse hook writes:
-  AUDIT_LOG                  one chain entry, "outcome ok|failed (exit N)|failed (error)|interrupted|unclear tool:NAME id:TOOL_USE_ID", for every call whose
-                             decision is recorded too (tiers 1 to 3, tier 0 in observe mode) or that the brake had stopped. No command output, no
+  AUDIT_LOG                  one chain entry, "outcome ok|failed (exit N)|failed (error)|interrupted|started|unclear tool:NAME id:TOOL_USE_ID", for every
+                             call whose decision is recorded too (tiers 1 to 3, tier 0 in observe mode) or that the brake had stopped. No command output, no
                              error text, no command text: the decision entry with the same id holds the redacted command.
   AUDIT_LOG.outcomes.json    per session and agent: a hash of the last call, how it failed and how often in a row. Hashes and counters only.
 
@@ -14,7 +14,9 @@ The loop brake itself is in pretooluse_tiers.py: it calls streak() and can only 
 
 Event names and fields follow https://code.claude.com/docs/en/hooks (read 2026-12-23). PostToolUse runs after success and, for hooks in managed settings,
 also after some failed calls: tool_response is then the error text. PostToolUseFailure carries `error`, whose first line is "Exit code N" for a shell
-command that ran, and `is_interrupt`. Neither event fires for a call that was denied or rejected before it started.
+command that ran, and `is_interrupt`. Neither event fires for a call that was denied or rejected before it started. A shell command in the background
+returns when it starts, with `backgroundTaskId` in its result (https://code.claude.com/docs/en/agent-sdk/typescript, Bash output): how it ends is not
+reported to these events, so it is "started", never "ok".
 """
 import contextlib
 import hashlib
@@ -64,6 +66,13 @@ def _failure(text):
     return f"exit {m.group(1)}" if m else "error"
 
 
+def _in_background(payload, response):
+    """A shell call that returned before its command ended: started in the background, or moved there at its timeout."""
+    ti = payload.get("tool_input")
+    return payload.get("tool_name") in ("Bash", "PowerShell") and (
+        isinstance(response, dict) and bool(response.get("backgroundTaskId")) or isinstance(ti, dict) and ti.get("run_in_background") is True)
+
+
 def outcome(payload):
     """(word, how it failed or "") for a payload of one of the two events, else None."""
     event = payload.get("hook_event_name")
@@ -73,7 +82,7 @@ def outcome(payload):
         return None
     response = payload.get("tool_response")
     if not isinstance(response, str):
-        return "ok", ""
+        return ("started" if _in_background(payload, response) else "ok"), ""
     if str(payload.get("tool_name")).startswith("mcp__"):  # an MCP tool may answer with plain text: the event alone does not say which it was
         return "unclear", ""
     return "failed", _failure(response)
@@ -136,7 +145,7 @@ def _advance(e, call, word, how, use):
     if word == "failed":
         e["n"] = min(e["n"] + 1, 999) if (e["call"], e["how"]) == (call, how) else 1
         e["call"], e["how"] = call, how
-    elif word != "interrupted" or e["call"] != call:  # success, or a different call: start over
+    elif word not in ("interrupted", "started") or e["call"] != call:  # success, or a different call: start over
         if word == "unclear" and use:
             e["undo"] = [use, e["call"], e["how"], e["n"]]
         e["call"], e["how"], e["n"] = "", "", 0

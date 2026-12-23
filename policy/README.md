@@ -47,13 +47,15 @@ This is defense in depth on top of Claude Code's own permission rules. It is not
 
 Rules added; nothing gets looser. New section `tools`, for Claude Code tools that act later, elsewhere or on someone else (names from the [tools reference](https://code.claude.com/docs/en/tools-reference), read 2026-12-23):
 
-- Ask: `X-schedule` (`CronCreate`, `CronDelete`, `ScheduleWakeup`), `X-remote-trigger` (`RemoteTrigger`), `X-send-message` (`SendMessage`), `X-notify` (`PushNotification`, `SendUserFile`).
-- Free: `X-read-only` (`CronList`, `ListAgents`, and `RemoteTrigger` with the action `list`, `get`, `list_runs` or `get_run_log`).
+- Ask: `X-schedule` (`CronCreate`, `CronDelete`, `ScheduleWakeup`), `X-remote-trigger` (`RemoteTrigger`), `X-send-message` (`SendMessage`), `X-notify` (`PushNotification`, `SendUserFile`), `X-code-host` (`CodeHost`: comments, threads and check re-runs under your name), `X-publish` (`ShareOnboardingGuide`, `Artifact`).
+- Free: `X-read-only` (`CronList`, `ListAgents`, and `RemoteTrigger` with the action `list`, `get`, `list_runs` or `get_run_log`, and `Artifact` with the action `list`).
 - `P-hook-files` also covers `hooks/outcome_log.py` and `hooks/run_outcome.sh`.
 
 **If your own subagents talk to each other often**, `X-send-message` will ask often. Copy the policy, set the `tier` of that one rule to 1 (runs, recorded) or 0 (runs), and point `POLICY_FILE` at the copy; the other rules stay. Know what you give up: the same tool also reaches your other sessions, and the hook cannot tell the two apart, so the lower tier covers those messages too. `ScheduleWakeup` asks on every turn of a self-paced `/loop`; lower `X-schedule` or give the wakeup its own rule if you use it.
 
-Not covered: `CodeHost`, `ShareOnboardingGuide`, `Artifact`, `Workflow`, `Agent` and `McpEvents` also act beyond the session and are not in the matcher. To judge one, add a rule here and the name to the matcher.
+`Artifact` asks on every publish, also when it updates a page you own; lower `X-publish` if you publish often (it covers `ShareOnboardingGuide` too, so give that one its own rule first).
+
+Not covered: `Agent` and `Workflow` (start other agents), `McpEvents` (subscribes to events of an MCP server) and `Projects` (can write to a claude.ai project) are not in the matcher and not judged. The list was made by hand from the documentation, so a tool added to Claude Code later is not judged either. To judge one, add a rule here and the name to the matcher.
 
 ## Changes in 1.10.0
 

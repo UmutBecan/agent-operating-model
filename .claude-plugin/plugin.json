@@ -3,7 +3,7 @@
   "name": "agent-operating-model",
   "displayName": "Agent Operating Model",
   "version": "0.16.0",
-  "description": "A fail-closed PreToolUse hook that sorts every Bash, PowerShell, file, MCP, scheduling and messaging call into allow, ask or block, plus skills to set up the operating model (roles, decision register, approval gates, definition of done) in a project.",
+  "description": "A fail-closed PreToolUse hook that sorts every Bash, PowerShell, file and MCP call, and the scheduling, remote-work, messaging and publishing tools its policy names, into allow, ask or block, plus skills to set up the operating model (roles, decision register, approval gates, definition of done) in a project.",
   "author": {
     "name": "Umut Becan",
     "url": "https://github.com/UmutBecan"

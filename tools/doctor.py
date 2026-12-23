@@ -67,7 +67,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 PASS, WARN, FAIL, SKIP = "PASS", "WARN", "FAIL", "SKIP"
 JUDGED_TOOLS = ["Bash", "PowerShell", "Write", "Edit", "MultiEdit", "NotebookEdit", "Read", "Grep", "mcp__server__tool",
-                "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "RemoteTrigger", "SendMessage", "ListAgents", "PushNotification", "SendUserFile"]
+                "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "RemoteTrigger", "SendMessage", "ListAgents", "PushNotification", "SendUserFile",
+                "CodeHost", "ShareOnboardingGuide", "Artifact"]
 PLUGIN_KEY = "agent-operating-model@"
 INTERPRETERS = {"sh", "bash", "python", "python3", "py"}
 OURS = re.compile(r"(?:run_hook\.sh|pretooluse_tiers\.py)$")
@@ -75,6 +76,7 @@ VAR = re.compile(r"\$\{?(CLAUDE_PLUGIN_ROOT|CLAUDE_PROJECT_DIR|HOME)\}?")
 FORBIDDEN = re.compile(r"[;&|`$()<>\n\r*?\[\]{}!#]")  # tested after the three known variables were replaced
 NESTED_REPEAT = re.compile(r"\([^()]*[*+{][^()]*\)\s*[*+{]")
 SIMPLE_MATCHER = re.compile(r"[A-Za-z0-9_\- ,|]+")
+NAME_LIST = re.compile(r"(?:[A-Za-z0-9_-]+(?:\.\*)?\|)*[A-Za-z0-9_-]+(?:\.\*)?")  # names, each with at most one final .*: cheap at any length
 PROBE_TIMEOUT = 30
 ONFAILURE_FROM = (2, 1, 295)  # first Claude Code version that reads `onFailure` on command hooks (hooks documentation)
 MAX_SETTINGS_BYTES = 1 << 20
@@ -282,7 +284,7 @@ def matcher_problem(matcher):
         return "is not a string"
     if SIMPLE_MATCHER.fullmatch(matcher) or matcher in ("", "*"):
         return None
-    if len(matcher) > 200:
+    if len(matcher) > 200 and not NAME_LIST.fullmatch(matcher):
         return "is longer than 200 characters; not evaluated"
     if NESTED_REPEAT.search(matcher):
         return "has nested repetition; not evaluated (it could take unbounded time)"

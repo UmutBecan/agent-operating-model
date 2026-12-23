@@ -130,6 +130,41 @@ class Brake(Base):
         self.failed()
         self.assertBraked()
 
+    def test_a_background_start_is_not_a_success(self):
+        for name, ti, response in (("asked for", {"command": "make x", "run_in_background": True}, {"stdout": "", "stderr": "", "backgroundTaskId": "b1"}),
+                                   ("asked for, no id in the result", {"command": "make y", "run_in_background": True}, {"stdout": "", "stderr": ""}),
+                                   ("moved at its timeout", {"command": "make z"}, {"stdout": "", "backgroundTaskId": "b2", "timedOutAfterMs": 120000})):
+            with self.subTest(name):
+                kw = {"ti": ti, "session": name}
+                for _ in range(2):
+                    self.failed(**kw)
+                self.ok(response=response, **kw)
+                self.assertNotIn("loop-brake", self.pre(**kw)[2] or "", "a start does not count as a failure")
+                self.failed(**kw)
+                self.assertBraked(**kw)
+                self.ok(response=response, **kw)
+                self.assertBraked(**kw)
+
+    def test_a_background_start_of_a_different_call_resets(self):
+        for _ in range(3):
+            self.failed()
+        self.ok(ti={"command": "make x", "run_in_background": True}, response={"stdout": "", "backgroundTaskId": "b1"})
+        self.assertFree()
+
+    def test_a_background_call_that_could_not_start_is_a_failure(self):
+        kw = {"ti": {"command": "make x", "run_in_background": True}}
+        for _ in range(2):
+            self.failed(**kw)
+        self.post(self.payload("PostToolUse", tool_response="Exit code 2\nx", **kw))
+        self.assertBraked(**kw)
+
+    def test_a_foreground_success_with_an_empty_task_id_still_resets(self):
+        for extra in ({"backgroundTaskId": None}, {"backgroundTaskId": ""}):
+            for _ in range(3):
+                self.failed()
+            self.ok(response=dict({"stdout": ""}, **extra))
+            self.assertFree()
+
     def test_a_block_stays_a_block_and_an_ask_stays_an_ask(self):
         for cmd, want in (("rm -rf /", (2, None)), ("some-unknown-tool --x", (0, "ask"))):
             for _ in range(3):
@@ -236,6 +271,14 @@ class Log(Base):
         self.ok(tool="mcp__x__create_y", ti={}, response="text")
         self.assertEqual([e["action"].split(" tool:")[0] for e in self.entries()],
                          ["outcome ok", "outcome failed (error)", "outcome interrupted", "outcome unclear"])
+
+    def test_a_background_start_is_logged_as_started_and_reported(self):
+        self.ok(ti={"command": "git add -A", "run_in_background": True}, response={"stdout": "", "backgroundTaskId": SECRET})
+        entry, = self.entries()
+        self.assertTrue(entry["action"].startswith("outcome started tool:Bash id:"), entry)
+        self.assertNotIn(SECRET, json.dumps(entry))
+        self.assertEqual(observe_report.count_outcomes(self.log), {"started": 1})
+        self.assertEqual(observe_report.parse_entries(self.log)[3], 0)
 
     def test_free_calls_are_logged_in_observe_mode_only(self):
         self.ok("ls")
