@@ -127,6 +127,16 @@ See [FAQ.md](FAQ.md) for Windows/Linux notes and known limitations, [docs/hook-s
 
 One person or a small team who run several projects with AI agents and want the discipline of an operations team without the overhead. It shows how the habits work; it does not claim to scale to a company.
 
+## How the code here is checked
+
+AI coding agents wrote most of the code. An approval step does not show that code is correct; it only limits what a mistake can do.
+
+- **Checked by machine:** the tests, the 1096 cases with the minimum tier each must get, 276 more commands that models wrote without seeing the policy ([held-out exam](docs/heldout.md)), and rewrites that must not lower a command's tier.
+- **Decided by a person:** the goal, what gets merged and every release.
+- **Shown by neither:** that the design is the best one, or that no bypass is left. This repository contains no independent security audit.
+
+The skeptic and verifier roles are AI models with a different task. They catch careless mistakes, but a second model can repeat the first one's error, so they do not replace an independent expert. For a critical system, have an experienced engineer review the design and the code.
+
 ## Limits
 
 - It is a one-person system today. Team use needs ownership and access rules this repository does not define.

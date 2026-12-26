@@ -7,6 +7,7 @@ Format follows Keep a Changelog; versions follow Semantic Versioning. Dates are 
 ### Changed (documentation)
 - The license scope names every software folder: `policy/`, `tools/`, `adapters/`, `examples/`, `.claude-plugin/` and `.github/workflows/` are MIT, like `scripts/`, `hooks/` and `tests/`. Markdown files in them stay documents (CC BY 4.0).
 - `docs/enterprise.md` pins an existing release tag. README: the 60-second start comes before the plugin install, whose details are folded. FAQ and prior art mention the adapters and the plugin.
+- README: a new section says how the code is checked, what a person decides and what neither shows.
 - The "How the pieces fit" diagram shows the four tiers, with light, dark and phone versions.
 
 ## [0.16.0] - 2026-12-23
