@@ -31,7 +31,7 @@ D1        8 days  OPEN     Example: apply the schema change to production?
 D2        6 days  TRIGGER  Example: switch the payment provider to live?
 ```
 
-Then move the files you want into place. If your project already has a `CLAUDE.md` (or another agent instruction file), copy the sections you need into it; do not replace it. In that file set the owner, the language and the gates that only you may pass. The register script prints how old every open decision is, so nothing you have not answered disappears.
+Then move `CLAUDE.md` to your project root and keep the files it names next to it: `agents/`, `approval-gates.md`, `report-format.md` and `decision-register.md`. If your project already has a `CLAUDE.md` (or another agent instruction file), copy the sections you need into it instead of replacing it, and correct the paths. In `CLAUDE.md` set the owner, the language and the gates that only you may pass. The register script prints how old every open decision is, so nothing you have not answered disappears.
 
 ## Install as a Claude Code plugin
 
