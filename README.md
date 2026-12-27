@@ -12,8 +12,16 @@
 
 ```bash
 git clone https://github.com/UmutBecan/agent-operating-model
-cp -r agent-operating-model/templates/* /path/to/your/project/
+cp -r agent-operating-model/templates /path/to/your/project/operating-model-templates
+python3 agent-operating-model/tools/explain.py "rm -rf ./build"
 python3 agent-operating-model/scripts/decision_age.py agent-operating-model/templates/decision-register.md
+```
+
+The `explain.py` command only classifies `rm -rf ./build`; nothing is deleted. Its output starts with these two lines, and the rules that decided it follow. Exit code 3 is the tier, not an error.
+
+```text
+tier 3: block (never runs)
+subject: rm -rf ./build
 ```
 
 Example output of the last command (the bundled example register; the ages depend on the day you run it):
@@ -23,7 +31,7 @@ D1        8 days  OPEN     Example: apply the schema change to production?
 D2        6 days  TRIGGER  Example: switch the payment provider to live?
 ```
 
-Then edit `CLAUDE.md` (or your agent's instruction file): set the owner, the language, the gates that only you may pass. The register script prints how old every open decision is, so nothing you have not answered disappears.
+Then move `CLAUDE.md` to your project root and keep the files it names next to it: `agents/`, `approval-gates.md`, `report-format.md` and `decision-register.md`. If your project already has a `CLAUDE.md` (or another agent instruction file), copy the sections you need into it instead of replacing it, and correct the paths. In `CLAUDE.md` set the owner, the language and the gates that only you may pass. The register script prints how old every open decision is, so nothing you have not answered disappears.
 
 ## Install as a Claude Code plugin
 
