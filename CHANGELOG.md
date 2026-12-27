@@ -8,6 +8,7 @@ Format follows Keep a Changelog; versions follow Semantic Versioning. Dates are 
 - The license scope names every software folder: `policy/`, `tools/`, `adapters/`, `examples/`, `.claude-plugin/` and `.github/workflows/` are MIT, like `scripts/`, `hooks/` and `tests/`. Markdown files in them stay documents (CC BY 4.0).
 - `docs/enterprise.md` pins an existing release tag. README: the 60-second start comes before the plugin install, whose details are folded. FAQ and prior art mention the adapters and the plugin.
 - The "How the pieces fit" diagram shows the four tiers, with light, dark and phone versions.
+- README: the 60-second start copies the templates into their own folder, `operating-model-templates`. The old command overwrote an existing `CLAUDE.md`. It also shows how `tools/explain.py` classifies a command.
 
 ## [0.16.0] - 2026-12-23
 
